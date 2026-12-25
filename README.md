@@ -32,6 +32,9 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 | Record | Append-only, chained by SHA-256, checked in the visitor's browser, stamped on Ink by anyone | `DATA_DIR/record.jsonl` |
 | Calls | Anyone signs which way a price will go and how sure they are; marked from the same trades, ranked by honesty | Hookit's index, wallets |
 | Check | Any Ink transaction run without sending it: what leaves, arrives and stays approved. Open approvals of a wallet | An Ink node (`eth_simulateV1`) |
+| Read | A launch next to the past ones that opened like it, and the chance it still trades on day two, marked 48 hours after launch | Hookit's index, `DATA_DIR/openings.jsonl` |
+| Watch, Activity | Alarms kept in the visitor's browser. Launches by the hour, with a forecast | Hookit's index, Ink |
+| Terminal | `public/marigraph.mjs`, one file, nothing to install | the API |
 | Coins | Rehearsed purchase and sale, holders, creator, trading pattern | Hookit's router and index |
 | Trade | Quote and unsigned transaction; the visitor's wallet signs | HookitRouterV3 |
 | Wallet | Shown value next to what a sale brings | Ink |

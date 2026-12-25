@@ -4,6 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { Ledger } from './ledger.mjs';
 import { Machine } from './machine.mjs';
+import { Openings } from './openings.mjs';
 import { tools, options, stamp, mcp, STAMP } from './api.mjs';
 import { launch } from './desks.mjs';
 import { UserError } from './ink.mjs';
@@ -11,9 +12,11 @@ import { catalog } from './hookit.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), PUB = path.join(ROOT, 'public');
 const PORT = +(process.env.PORT || 4321), DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
-const machine = new Machine(new Ledger(path.join(DATA, 'record.jsonl')));
+const ledger = new Ledger(path.join(DATA, 'record.jsonl')), book = new Openings(DATA, console.log), machine = new Machine(ledger, console.log, book);
+// Studies finished launches in small steps, slowly enough not to bother Hookit.
+async function study() { let n = 0; try { n = await book.work(40, 2); } catch (e) { console.log('openings:', e.message.slice(0, 120)); } setTimeout(study, n && book.waiting ? 5e3 : 120e3).unref(); }
 const T = tools(machine);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
 const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy': "default-src 'self'; img-src 'self' data: https://www.hookit.fun; style-src 'self' 'unsafe-inline'; connect-src 'self' https://rpc-gel.inkonchain.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
 
 // Token bucket per visitor. TRUST_PROXY=1 behind a host that sets x-forwarded-for.
@@ -65,5 +68,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(req, res, user ? e.status : e instanceof URIError ? 400 : 502, { error: user ? e.message : 'A source did not answer. Try again in a moment.' }, undefined, api ? cors : {});
   }
 });
-server.listen(PORT, () => { console.log(`Marigraph on http://localhost:${PORT}`); machine.start(); catalog().catch(() => {}); });
+server.listen(PORT, () => { console.log(`Marigraph on http://localhost:${PORT}`); machine.start(); setTimeout(study, 8e3).unref(); catalog().catch(() => {}); });
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { machine.stop(); server.close(); setTimeout(() => process.exit(0), 300); });

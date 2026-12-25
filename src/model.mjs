@@ -38,7 +38,7 @@ export function rawWidth(trades, now, h) {
 // Adaptive conformal step: a miss widens the next bands, a hit narrows them a little.
 // At 8 hits to 2 misses the two pushes cancel out, so the width settles where the target is met.
 export const STEP = 0.06;
-export const learn = (k, hit, target = TARGET) => clamp(k * Math.exp((target === FLOOR ? 0.02 : STEP) * ((hit ? 0 : 1) - (1 - target))), 0.3, 6); // the floor learns slower: its misses are rare and arrive an hour late
+export const learn = (k, hit, target = TARGET, step = target === FLOOR ? 0.02 : STEP) => clamp(k * Math.exp(step * ((hit ? 0 : 1) - (1 - target))), 0.3, 6); // the floor learns slower: its misses are rare and arrive an hour late
 export function band(p0, width, k) { const w = width * k; return [p0 * Math.exp(-w), p0 * Math.exp(w)]; }
 
 // Chance of at least one trade within h seconds: how often the latest windows of that length had one.
@@ -72,3 +72,10 @@ export function rawFloor(trades, now, h, step = 300, max = 72) {
 }
 // Quantile loss in log price: being broken costs 19 times more than being too deep. Lower is better.
 export const floorScore = (low, x) => { const u = Math.log(x) - Math.log(low); return u >= 0 ? (1 - FLOOR) * u : -FLOOR * u; };
+// How many of something happen in the next hour, from how the hourly count jumped before. `times` are sorted, oldest first.
+export function countBand(times, now, k = 1, h = 3600) {
+  const c = (a, b) => times.filter((t) => t > a && t <= b).length, last = c(now - h, now), m = [];
+  for (let i = 0; i < 96; i++) { const e = now - i * h / 2; if (e - 2 * h < times[0]) break; m.push(Math.abs(Math.log((1 + c(e - h, e)) / (1 + c(e - 2 * h, e - h))))); }
+  if (m.length < 12) return null; const w = clamp(weightedQuantile(m, TARGET, 24), 0.05, 3), at = (x) => [Math.max(0, Math.floor((last + 1) * Math.exp(-x) - 1)), Math.ceil((last + 1) * Math.exp(x) - 1)];
+  return { last, band: at(w * k), plain: at(w) };
+}

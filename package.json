@@ -1,10 +1,10 @@
 {
   "name": "marigraph",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Forecasts for Hookit coins on Ink, written before the outcome and marked after",
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test test/core.test.mjs",
+    "test": "node --test test/core.test.mjs test/desks.test.mjs",
     "backtest": "node test/backtest.mjs",
     "smoke": "node test/smoke.mjs",
     "verify": "node test/verify-marks.mjs"

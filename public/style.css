@@ -71,3 +71,8 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--i
 .later{color:#9c1450;font-style:normal}.ca.plate{width:fit-content;max-width:100%;background:#fbfcfa;border:1px solid #93b0ba;padding:12px 16px;border-radius:4px}
 @media(min-width:1081px) and (max-width:1240px){nav{gap:16px}}
 .facts p,.facts b,.note{overflow-wrap:anywhere}
+.bar{height:16px;background:#dde8eb;border-radius:0 4px 4px 0;overflow:hidden;flex:1;min-width:70px}.bar i{display:block;height:100%;background:#24559f;border-radius:0 4px 4px 0}.share{display:flex;align-items:center;gap:12px}.share b{width:3em;text-align:right;font-variant-numeric:tabular-nums}
+.bars{width:100%;min-width:900px;display:block}.bars text{font-size:13px;fill:#4c5d73}
+input.cap{width:8.5em;min-width:0;padding:8px 10px}
+.kv dd{min-width:max-content}.kv dd.mono,.kv dd:has(.mono){min-width:0}td.n .tag{justify-content:flex-end}td.n+td:not(.n),th.n+th:not(.n){padding-left:32px}
+.split>#sc :is(th,td):nth-child(n+5){display:none}

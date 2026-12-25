@@ -3,6 +3,7 @@ import { formatUnits, parseUnits } from 'viem';
 import * as ink from './ink.mjs';
 import * as hookit from './hookit.mjs';
 import * as M from './model.mjs';
+import { firstHour, opening } from './openings.mjs';
 const { UserError } = ink;
 const now = () => Date.now() / 1000;
 
@@ -33,12 +34,46 @@ export async function listCoins(q = '', sort = 'volume', limit = 40) {
   return { total: pools.length, coins: r.slice(0, limit).map((p) => ({ ...card(p), older: family(p, pools).older.length })) };
 }
 
+const maker = (p) => (p.creatorWallet || p.creator || '').toLowerCase();
+// Everything one wallet launched, and what became of it.
+export async function creator(address) {
+  const w = ink.addr(address, 'wallet address'), { pools } = await hookit.launches(), t = now(), mine = pools.filter((p) => maker(p) === w.toLowerCase()).sort((a, b) => b.launchedAt - a.launchedAt), old = mine.filter((p) => t - p.launchedAt > 86400);
+  return { wallet: w, launched: mine.length, old: old.length, oldTrading: old.filter((p) => p.trades24h > 0).length, best: mine.length ? Math.max(...mine.map((p) => p.marketCap || 0)) : null, coins: mine.slice(0, 100).map(card), readAt: Math.floor(t) };
+}
+// Dollars per coin right now, halfway between a tiny purchase and a tiny sale on Ink. The index can lag behind a fast price.
+const wei = (x) => parseUnits(x.toFixed(18), 18);
+async function mid(p, ethUsd) {
+  const unit = (Number(p.priceEth) || 0) * (p.quoteUsd || 0); if (!(unit > 0) || !(ethUsd > 0)) return unit;
+  try { const [b, s] = await Promise.all([ink.quote(p, 'buy', wei(1 / ethUsd)), ink.quote(p, 'sell', wei(1 / unit))]); const m = Math.sqrt((1 / Number(formatUnits(b.out, 18))) * (Number(formatUnits(s.out, 18)) * ethUsd * unit)); return m > 0 && isFinite(m) ? m : unit; } catch { return unit; }
+}
+// The cost of a trade at different sizes, each one quoted on Ink now.
+export async function sizes(address) {
+  const p = await hookit.coin(ink.addr(address, 'coin address')), { ethUsd } = await hookit.launches(), unit = await mid(p, ethUsd);
+  if (!(unit > 0) || !(ethUsd > 0)) throw new UserError('This coin has no price yet.', 422);
+  const one = async (side, usd) => {
+    try { const q = await ink.quote(p, side, wei(side === 'buy' ? usd / ethUsd : usd / unit)), got = Number(formatUnits(q.out, 18)) * (side === 'buy' ? unit : ethUsd); return { cost: 1 - got / usd, gets: got }; }
+    catch (e) { return { cost: null, why: e instanceof UserError ? e.message : 'Ink did not answer in time.' }; }
+  };
+  return { coin: card(p), rows: await Promise.all([10, 100, 1000, 10000].map(async (usd) => { const [buy, sell] = await Promise.all([one('buy', usd), one('sell', usd)]); return { usd, buy, sell }; })), readAt: Math.floor(now()) };
+}
+// Several coins at once, with the machine's open forecasts on them.
+export async function watch(list, machine) {
+  const want = [...new Set(String(list || '').split(',').map((x) => x.trim()).filter(Boolean))]; if (!want.length || want.length > 20) throw new UserError('Give 1 to 20 coin addresses, separated by commas.');
+  const a = want.map((x) => ink.addr(x, 'coin address').toLowerCase()), { pools } = await hookit.launches(), by = new Map(pools.map((p) => [p.contractAddress?.toLowerCase(), p])), open = [...machine.open.values()];
+  return { coins: a.map((x) => { const p = by.get(x); if (!p) return { address: x, missing: true }; const f = open.filter((y) => y.coin?.toLowerCase() === x), last = (k, h) => { const y = f.filter((z) => z.kind === k && z.horizon === h).at(-1); return y ? { n: y.n, low: y.low, high: y.high, start: y.start, due: y.due } : null; }; return { ...card(p), price: Number(p.priceEth) || 0, band: last('price', 3600), floor: last('floor', 3600) }; }), now: Math.floor(now()) };
+}
+// Hookit by the hour and Ink by the block.
+export async function activity(machine) {
+  const { pools, ethUsd } = await hookit.launches(), t = Math.floor(now()), ts = pools.map((p) => p.launchedAt), day = Math.floor(t / 86400) * 86400, hour = Math.floor(t / 3600) * 3600, n = (a, b) => ts.filter((x) => x >= a && x < b).length;
+  const is = (f) => f.kind === 'launches';
+  return { now: t, days: Array.from({ length: 14 }, (_, i) => { const d = day - (13 - i) * 86400; return { at: d, n: n(d, d + 86400) }; }), hours: Array.from({ length: 48 }, (_, i) => { const h = hour - (47 - i) * 3600; return { at: h, n: n(h, h + 3600) }; }), total: pools.length, traded24h: pools.filter((p) => p.trades24h > 0).length, trades24h: pools.reduce((s, p) => s + (p.trades24h || 0), 0), volume24h: pools.reduce((s, p) => s + (p.volume24h || 0), 0), creators24h: new Set(pools.filter((p) => p.launchedAt > t - 86400).map(maker)).size, ethUsd, chain: machine.chain ?? machine.look(await ink.chainNow()), open: [...machine.open.values()].filter(is).at(-1) ?? null, marked: machine.done.filter((x) => is(x.forecast)).slice(-12).reverse() };
+}
 export async function readCoin(address) {
   const a = ink.addr(address, 'coin address'); const p = await hookit.coin(a);
-  const [tr, holders, trip, st] = await Promise.all([
+  const [tr, holders, trip, st, first] = await Promise.all([
     hookit.trades(a).catch(() => null), hookit.holders(a).catch(() => null),
     ink.roundTrip(p, parseUnits('0.01', 18)).catch((e) => ({ ok: null, why: e instanceof UserError ? e.message : 'Ink did not answer in time.' })),
-    hookit.stats(a).catch(() => null)]);
+    hookit.stats(a).catch(() => null), firstHour(p).catch(() => null)]);
   const facts = []; const add = (level, title, text) => facts.push({ level, title, text });
   const pct = (x, d = 1) => (100 * x).toFixed(d) + '%';
   if (trip.ok) {
@@ -60,6 +95,13 @@ export async function readCoin(address) {
     const c = holders.find((x) => x.address.toLowerCase() === (p.creatorWallet || p.creator || '').toLowerCase()); dev = c?.pct ?? null;
     add(dev > 10 ? 'warn' : 'good', dev ? `The creator holds ${dev}%` : 'The creator is not among the 50 largest holders', dev ? 'Read from the current balances.' : 'They may hold less, hold from another wallet, or have sold.');
   } else add('unknown', 'Holders could not be read', 'Hookit\'s index did not answer.');
+  const who = maker(p), others = (await hookit.launches()).pools.filter((x) => maker(x) === who && x.contractAddress !== p.contractAddress), aged = others.filter((x) => now() - x.launchedAt > 86400), alive = aged.filter((x) => x.trades24h > 0).length;
+  add(others.length >= 5 && alive * 4 < aged.length ? 'warn' : 'good', others.length ? `The creator launched ${others.length} other ${others.length === 1 ? 'coin' : 'coins'}` : 'The creator has launched no other coin on Hookit', others.length ? aged.length ? `${alive} of the ${aged.length} older than a day still traded in the last 24 hours.` : 'All of them are younger than a day.' : 'Someone can use a new wallet for each coin, so this proves little.');
+  if (first && tr) {
+    const id = (x) => x.txHash + x.side + x.price, all = first.whole ? tr : [...new Map([...tr, ...first.tr].map((x) => [id(x), x])).values()], sold = all.filter((x) => x.side === 'sell' && x.actor?.toLowerCase() === who), seen = first.whole ? 'any trade' : `the first hour or the last ${tr.length} trades`;
+    if (sold.length) add('warn', `The creator sold ${sold.length === 1 ? 'once' : sold.length + ' times'}`, `For ${Number(sold.reduce((s, x) => s + Number(x.quoteAmount), 0).toPrecision(3))} ${p.quoteAsset} in total, seen in ${seen}.`); else add('good', 'No sale by the creator\'s wallet', `Looked at ${seen}. Coins moved to another wallet and sold there would not show.`);
+  }
+  const born = first ? opening(first.tr, p.launchedAt) : null;
   if (tr?.length >= 10) {
     const w = new Map(); for (const t of tr) { const v = w.get(t.actor) || { buy: 0, sell: 0 }; v[t.side] += Number(t.quoteAmount); w.set(t.actor, v); }
     const total = [...w.values()].reduce((s, v) => s + v.buy + v.sell, 0);
@@ -71,8 +113,8 @@ export async function readCoin(address) {
   const tax = 1 + (p.hookTaxBps || 0) / 100;
   add(tax > 6 ? 'warn' : 'good', `Every trade pays about ${tax}%`, 'Hookit\'s 1% plus the tax the creator chose. An opening tax or a dynamic fee can add to it.');
   const t = tr?.length ? now() - tr[0].timestamp : null;
-  if (t != null) add(t > 86400 ? 'warn' : 'good', t < 3600 ? `Last trade ${Math.max(1, Math.round(t / 60))} minutes ago` : `Last trade ${Math.round(t / 3600)} hours ago`, `${p.trades24h ?? st?.trades24h ?? 0} trades in the last 24 hours.`);
-  return { coin: card(p), description: String(p.description || '').slice(0, 400), creator: p.creatorWallet || p.creator, facts, roundTrip: trip, top10, creatorPct: dev, copies: fam, holders: st?.holdersIndexed ?? null, readAt: Math.floor(now()),
+  if (t != null) add(t > 86400 ? 'warn' : 'good', t < 3600 ? t < 90 ? 'Last trade a minute ago' : `Last trade ${Math.round(t / 60)} minutes ago` : `Last trade ${t < 5400 ? '1 hour' : Math.round(t / 3600) + ' hours'} ago`, `${p.trades24h ?? st?.trades24h ?? 0} trades in the last 24 hours.`);
+  return { coin: card(p), description: String(p.description || '').slice(0, 400), creator: p.creatorWallet || p.creator, facts, roundTrip: trip, top10, creatorPct: dev, copies: fam, opening: born, launchedByCreator: others.length + 1, holders: st?.holdersIndexed ?? null, readAt: Math.floor(now()),
     trades: (tr || []).slice(0, 150).map((x) => ({ t: x.timestamp, p: Number(x.price), side: x.side, tx: x.txHash })) };
 }
 
@@ -108,11 +150,11 @@ export async function swap({ token, side, amount, wallet, slippage }) {
   if (!/^\d{1,30}(\.\d{1,18})?$/.test(String(amount)) || Number(amount) <= 0) throw new UserError('Enter an amount above zero, with a dot for decimals.');
   const p = await hookit.coin(ink.addr(token, 'coin address')), n = parseUnits(String(amount), 18), s = Number(slippage ?? 3);
   if (!(s >= 0.1 && s <= 20)) throw new UserError('Slippage has to be between 0.1% and 20%.');
-  const { ethUsd } = await hookit.launches();
+  const { ethUsd } = await hookit.launches(), fair = mid(p, ethUsd);
   let r;
   if (wallet) r = await ink.buildSwap(p, side, n, ink.addr(wallet, 'wallet address'), Math.round(s * 100));
   else { const q = await ink.quote(p, side, n); r = { out: q.out.toString(), minOut: ((q.out * BigInt(10000 - Math.round(s * 100))) / 10000n).toString() }; }
-  const unit = Number(p.priceEth) * p.quoteUsd, out = Number(formatUnits(BigInt(r.out), 18));
+  const unit = await fair, out = Number(formatUnits(BigInt(r.out), 18));
   const inUsd = side === 'buy' ? Number(amount) * ethUsd : Number(amount) * unit, outUsd = side === 'buy' ? out * unit : out * ethUsd;
   return { side, amount: String(amount), amountWei: n.toString(), coin: card(p), slippage: s, receives: formatUnits(BigInt(r.out), 18), atLeast: formatUnits(BigInt(r.minOut), 18), cost: inUsd ? 1 - outUsd / inUsd : null, inUsd, outUsd, ...r, router: ink.ROUTER, chainId: ink.CHAIN_ID };
 }

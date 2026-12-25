@@ -3,6 +3,7 @@ import * as ink from './ink.mjs';
 import * as hookit from './hookit.mjs';
 import * as M from './model.mjs';
 import { Calls, judge } from './calls.mjs';
+import { firstHour, opening, chance, lastBefore, DAY } from './openings.mjs';
 
 export const ROUND = 600; // a round every ten minutes
 const COINS = 8;
@@ -14,7 +15,8 @@ async function pool(items, n, f) { const q = [...items]; await Promise.all(Array
 const KEEP = 2600; // marked forecasts kept in memory, a little over twelve hours of them
 
 export class Machine {
-  constructor(ledger, log = console.log) {
+  constructor(ledger, log = console.log, book = null) {
+    this.book = book; this.chain = null;
     this.ledger = ledger; this.log = log; this.open = new Map(); this.k = {}; this.done = []; this.stamps = []; this.calls = new Calls();
     this.sums = {}; this.graded = 0; this.voids = 0; this.markOf = []; this.total = 0;
     this.lastRound = 0; this.error = null; this.busy = false; this.started = now();
@@ -31,21 +33,22 @@ export class Machine {
       const f = this.open.get(e.of); this.open.delete(e.of); this.graded++;
       this.done.push({ forecast: f, mark: e }); if (this.done.length > KEEP * 1.2) this.done.splice(0, this.done.length - KEEP);
       if (e.result === 'void') { this.voids++; return; }
-      if (f.kind !== 'trade') { const key = f.kind + f.horizon; this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit', f.kind === 'floor' ? M.FLOOR : M.TARGET); }
+      if (f.chance != null && f.low != null) { const key = f.kind + f.horizon + (f.m ? 'm' + f.m : ''); this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit', f.kind === 'floor' ? M.FLOOR : M.TARGET, f.m === 2 ? 0.03 : undefined); }
       this.count(f, e);
     }
   }
   // Running totals, so the score never needs the old entries again.
   count(f, m) {
-    if (f.kind === 'trade') {
-      const s = this.sums.trade ??= { n: 0, score: 0, plain: 0, steps: [0, .2, .4, .6, .8].map((a) => ({ from: a, to: a + .2, n: 0, said: 0, came: 0 })) };
+    if (f.kind === 'trade' || f.kind === 'day2') {
+      const s = this.sums[f.kind] ??= { n: 0, score: 0, plain: 0, steps: [0, .2, .4, .6, .8].map((a) => ({ from: a, to: a + .2, n: 0, said: 0, came: 0 })) };
       s.n++; s.score += M.brier(f.chance, m.value); s.plain += M.brier(f.plain, m.value);
       const b = s.steps.findLast((x) => f.chance >= x.from); b.n++; b.said += f.chance; b.came += m.value ? 1 : 0; return;
     }
     const s = this.sums[f.kind + f.horizon] ??= { n: 0, hits: 0, score: 0, plain: 0, width: 0 };
     s.n++; if (m.result === 'hit') s.hits++;
     if (f.kind === 'floor') { s.width += 1 - f.low / f.start; s.score += M.floorScore(f.low, m.value); s.plain += M.floorScore(f.plainLow, m.value); return; }
-    s.width += (f.high - f.low) / f.start;
+    s.width += (f.high - f.low) / Math.max(1e-30, f.start);
+    if (f.kind === 'launches') { s.score += M.intervalScore(f.low + 1, f.high + 1, m.value + 1); s.plain += M.intervalScore(f.plainLow + 1, f.plainHigh + 1, m.value + 1); return; }
     s.score += M.intervalScore(f.low, f.high, m.value); s.plain += M.intervalScore(f.plainLow, f.plainHigh, m.value);
   }
   add(o) { const e = this.ledger.add(o); this.apply(e); return e; }
@@ -90,14 +93,37 @@ export class Machine {
       } catch (e) { this.log('skip', p.ticker, e.message.slice(0, 80)); }
     });
     // Ink's own base fee at an exact future block: anyone can check this one with a single call.
-    const f = chain.fees.slice(0, -1).reverse(), h = 600, ms = [];
-    for (let i = 0; i + h < f.length; i += 12) ms.push(Math.abs(Math.log(f[i] / f[i + h])));
-    const w = M.clamp(M.weightedQuantile(ms, M.TARGET), 0.01, 3), [lo, hi] = M.band(chain.baseFee, w, this.k['fee' + h] ?? 1);
-    rows.push({ ...base, kind: 'fee', name: 'Ink base fee', unit: 'wei', horizon: h, at: chain.time, due: chain.time + h, dueBlock: chain.number + h, start: chain.baseFee, low: Math.round(lo), high: Math.round(hi), plainLow: Math.round(chain.baseFee * Math.exp(-w)), plainHigh: Math.round(chain.baseFee * Math.exp(w)), chance: M.TARGET });
+    // m 2: measured over the last 8,192 blocks. The first method saw only 1,024 and its bands were too narrow.
+    const f = chain.fees.slice().reverse(), h = 600, ms = [];
+    for (let i = 0; i + h < f.length; i += 60) ms.push(Math.abs(Math.log(f[i] / f[i + h])));
+    const w = M.clamp(M.weightedQuantile(ms, M.TARGET, 60), 0.01, 3), [lo, hi] = M.band(chain.baseFee, w, this.k['fee' + h + 'm2'] ?? 1);
+    rows.push({ ...base, kind: 'fee', m: 2, name: 'Ink base fee', unit: 'wei', horizon: h, at: chain.time, due: chain.time + h, dueBlock: chain.number + h, start: chain.baseFee, low: Math.round(lo), high: Math.round(hi), plainLow: Math.round(chain.baseFee * Math.exp(-w)), plainHigh: Math.round(chain.baseFee * Math.exp(w)), chance: M.TARGET });
+    this.look(chain);
+    // How many coins launch on Hookit in the next hour. Once an hour.
+    const t = now(), open = [...this.open.values()];
+    if (!open.some((x) => x.kind === 'launches' && x.at > t - 3300)) {
+      const c = M.countBand(pools.map((p) => p.launchedAt).sort((a, b) => a - b), t, this.k.launches3600 ?? 1);
+      if (c) rows.push({ ...base, kind: 'launches', name: 'Hookit launches', unit: 'coins', horizon: 3600, at: t, due: t + 3600, start: c.last, low: c.band[0], high: c.band[1], plainLow: c.plain[0], plainHigh: c.plain[1], chance: M.TARGET });
+    }
+    rows.push(...await this.newborn(pools, base, open, round));
     rows.sort((a, b) => a.name.localeCompare(b.name) || a.horizon - b.horizon || a.kind.localeCompare(b.kind));
     for (const r of rows) this.add(r);
     this.lastRound = round;
     this.log(`round ${new Date(round * 1000).toISOString()}: ${rows.length} forecasts`);
+  }
+
+  look(c) { return this.chain = { number: c.number, time: c.time, baseFee: c.baseFee, full: c.full }; }
+  // Coins that just finished their first hour: will anyone trade them on their second day?
+  async newborn(pools, base, open, round) {
+    const known = this.book?.rows ?? []; if (known.length < 100) return [];
+    const t = now(), asked = new Set(open.filter((f) => f.kind === 'day2').map((f) => f.coin)), rows = [];
+    const due = pools.filter((p) => p.rail === 'master' && t - p.launchedAt >= 3660 && t - p.launchedAt < 3660 + ROUND + 60 && !asked.has(p.contractAddress)).sort((a, b) => b.trades24h - a.trades24h);
+    const rest = due.slice(3), picks = [...due.slice(0, 3), ...(rest.length ? [rest[(round / ROUND) % rest.length]] : [])], plain = known.filter((r) => r.day2).length / known.length;
+    await pool(picks, 2, async (p) => {
+      try { const o = opening((await firstHour(p)).tr, p.launchedAt); rows.push({ ...base, kind: 'day2', coin: p.contractAddress, name: p.ticker, horizon: p.launchedAt + 2 * DAY - t, at: t, born: p.launchedAt, due: p.launchedAt + 2 * DAY, wallets: o.wallets, trades: o.trades, chance: +chance(o, known).toFixed(3), plain: +plain.toFixed(3), studied: known.length }); }
+      catch (e) { this.log('skip launch', p.ticker, e.message.slice(0, 80)); }
+    });
+    return rows;
   }
 
   async mark() {
@@ -106,9 +132,16 @@ export class Machine {
     await pool([...byCoin], 4, async ([coin, fs]) => {
       try {
         if (coin === 'ink') {
-          for (const f of fs) { const b = await ink.blockAt(f.dueBlock); if (b) this.add({ type: 'mark', of: f.n, at: t, value: b.baseFee, blockHash: b.hash, result: b.baseFee >= f.low && b.baseFee <= f.high ? 'hit' : 'miss' }); }
+          const n = fs.filter((f) => f.kind === 'launches' && t >= f.due + 180);
+          if (n.length) { const { pools } = await hookit.launchesNow(); for (const f of n) { const v = pools.filter((p) => p.launchedAt > f.at && p.launchedAt <= f.due).length; this.add({ type: 'mark', of: f.n, at: t, value: v, result: v >= f.low && v <= f.high ? 'hit' : 'miss' }); } }
+          for (const f of fs.filter((f) => f.kind === 'fee')) { const b = await ink.blockAt(f.dueBlock); if (b) this.add({ type: 'mark', of: f.n, at: t, value: b.baseFee, blockHash: b.hash, result: b.baseFee >= f.low && b.baseFee <= f.high ? 'hit' : 'miss' }); }
           return;
         }
+        for (const f of fs.filter((f) => f.kind === 'day2')) {
+          const total = (await hookit.stats(coin)).tradesIndexed, l = total ? await lastBefore(coin, total, f.due, 0) : null, v = !!l && l.timestamp > f.born + DAY;
+          this.add({ type: 'mark', of: f.n, at: t, value: v ? 1 : 0, ...(v && { tx: l.txHash }), result: v === f.chance >= 0.5 ? 'hit' : 'miss' });
+        }
+        fs = fs.filter((f) => f.kind !== 'day2'); if (!fs.length) return;
         const first = Math.min(...fs.map((f) => f.at)); let tr = [];
         for (let o = 0; o < 1000; o += 200) { const page = await hookit.trades(coin, 200, o, 0); tr.push(...page); if (page.length < 200 || page.at(-1).timestamp <= first) break; }
         const whole = tr.length % 200 !== 0 || tr.at(-1)?.timestamp <= first; // every trade since the forecasts were written
@@ -126,12 +159,13 @@ export class Machine {
   }
 
   score() {
+    const recent = (key) => { let n = 0, hits = 0; for (let i = this.done.length - 1; i >= 0 && n < 100; i--) { const { forecast: f, mark: m } = this.done[i]; if (f.kind + f.horizon === key && m.result !== 'void') { n++; if (m.result === 'hit') hits++; } } return { n, hits }; };
     const bands = (key) => {
       const target = key === 'floor3600' ? M.FLOOR : M.TARGET, s = this.sums[key]; if (!s) return { n: 0, target };
-      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target, correction: this.k[key] ?? 1, score: s.score / s.n, plain: s.plain / s.n, width: s.width / s.n };
+      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target, recent: recent(key), correction: this.k[key === 'fee600' ? 'fee600m2' : key] ?? 1, score: s.score / s.n, plain: s.plain / s.n, width: s.width / s.n };
     };
-    const t = this.sums.trade, trade = t ? { n: t.n, score: t.score / t.n, plain: t.plain / t.n, steps: t.steps.map((x) => ({ from: x.from, to: x.to, n: x.n, said: x.n ? x.said / x.n : null, came: x.n ? x.came / x.n : null })) } : { n: 0 };
-    return { written: this.total, marked: this.graded - this.voids, voids: this.voids, open: this.open.size, price10: bands('price600'), price60: bands('price3600'), fee: bands('fee600'), floor: bands('floor3600'), trade };
+    const odds = (t) => t ? { n: t.n, score: t.score / t.n, plain: t.plain / t.n, steps: t.steps.map((x) => ({ from: x.from, to: x.to, n: x.n, said: x.n ? x.said / x.n : null, came: x.n ? x.came / x.n : null })) } : { n: 0 };
+    return { written: this.total, marked: this.graded - this.voids, voids: this.voids, open: this.open.size, price10: bands('price600'), price60: bands('price3600'), fee: bands('fee600'), floor: bands('floor3600'), launches: bands('launches3600'), trade: odds(this.sums.trade), day2: { ...odds(this.sums.day2), open: [...this.open.values()].filter((f) => f.kind === 'day2').length } };
   }
   status() { return { ok: !this.error && now() - (this.lastOk ?? 0) < 120, error: this.error, started: this.started, lastRound: this.lastRound, nextRound: this.lastRound + ROUND, entries: this.ledger.count, head: this.ledger.head, now: now() }; }
 }

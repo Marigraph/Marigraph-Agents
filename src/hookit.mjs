@@ -27,6 +27,7 @@ async function orLast(path, ttl) {
   try { return await fresh; } catch (e) { if (last[path]) return last[path].v; throw e; }
 }
 export const launches = () => orLast('/api/launches', 60e3);
+export const launchesNow = () => get('/api/launches', 0); // for marking a count: never an old copy
 export async function coin(address) {
   const a = address.toLowerCase();
   const p = (await launches()).pools.find((x) => x.contractAddress?.toLowerCase() === a);

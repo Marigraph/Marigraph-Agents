@@ -9,6 +9,12 @@
 - POST /api/check {from,to,value,data,before?} (rehearse any Ink transaction: what leaves, arrives, stays approved)
 - GET /api/approvals?address= (open approvals on Hookit coins)
 - GET /api/feed?limit= (newest entries)
+- GET /api/read?address= (a launch next to the past ones that opened like it: chance of a trade on day two)
+- GET /api/launches (second-day survival by size of the first-hour crowd)
+- GET /api/creator?address= (every coin a wallet launched)
+- GET /api/sizes?address= (cost of buying and selling at $10 to $10,000)
+- GET /api/watch?coins= (up to 20 coins with open bands and floors)
+- GET /api/activity (launches by hour and day, base fee)
 - GET /api/coins?q=&sort=volume|cap|new|gain&limit= , /api/coin?address= , /api/strip?coin=&hours=
 - GET /api/quote?token=&side=buy|sell&amount=&wallet=&slippage= (with wallet: also the unsigned transaction)
 - GET /api/wallet?address= , /api/odds?pair=&tax=&hooks= , /api/ask?q=

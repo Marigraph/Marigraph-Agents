@@ -154,12 +154,11 @@ export async function balances(wallet, tokens) { // every coin's balance, straig
   return r.flat().map((x) => x.status === 'success' ? x.result : 0n);
 }
 
+// The latest block and the base fee of the 8,192 blocks up to it, oldest first.
 export async function chainNow() {
-  const [b, h] = await Promise.all([
-    client.request({ method: 'eth_getBlockByNumber', params: ['latest', false] }),
-    client.request({ method: 'eth_feeHistory', params: ['0x400', 'latest', []] }),
-  ]);
-  return { number: Number(b.number), hash: b.hash, time: Number(b.timestamp), baseFee: Number(b.baseFeePerGas), fees: h.baseFeePerGas.map(Number) };
+  const b = await client.request({ method: 'eth_getBlockByNumber', params: ['latest', false] }), n = Number(b.number);
+  const h = await Promise.all(Array.from({ length: 8 }, (_, i) => client.request({ method: 'eth_feeHistory', params: ['0x400', '0x' + (n - 1024 * (7 - i)).toString(16), []] })));
+  return { number: n, hash: b.hash, time: Number(b.timestamp), baseFee: Number(b.baseFeePerGas), fees: h.flatMap((x) => x.baseFeePerGas.slice(0, -1).map(Number)), full: h.at(-1).gasUsedRatio.reduce((s, x) => s + x, 0) / h.at(-1).gasUsedRatio.length };
 }
 export async function blockAt(n) {
   const b = await client.request({ method: 'eth_getBlockByNumber', params: ['0x' + n.toString(16), false] });

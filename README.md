@@ -2,6 +2,8 @@
 
 An agent on [Ink](https://inkonchain.com) that writes forecasts for [Hookit](https://www.hookit.fun) coins before the outcome, then marks every one of them against the chain. A marigraph is the instrument that records the tide.
 
+Live at [marigraph.dev](https://marigraph.dev). Updates on X: [@MariGraphdev](https://x.com/MariGraphdev).
+
 ## Run it
 
 ```

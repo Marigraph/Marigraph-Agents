@@ -8,6 +8,10 @@ test('an opening counts only its first hour', () => {
   assert.equal(o.trades, 3); assert.equal(o.wallets, 2); assert.equal(o.late, 1); assert.equal(o.kept, .75); assert.equal(o.top, .6); assert.ok(Math.abs(o.move - Math.log(2)) < 1e-9);
 });
 test('an empty first hour gives plain zeros', () => assert.deepEqual(O.opening([], 0), { trades: 0, wallets: 0, late: 0, kept: 0, top: 0, move: 0 }));
+test('a swap on Ink reads as a buy or a sale at its price', () => {
+  const w = (x) => BigInt.asUintN(256, x).toString(16).padStart(64, '0'), root = BigInt(Math.floor(Math.sqrt(4) * 2 ** 48)) << 48n, log = { transactionHash: '0x1', data: '0x' + w(-(10n ** 18n)) + w(4n * 10n ** 18n) + w(root) + w(1n) + w(0n) + w(0n) };
+  const a = O.readSwap(log, { tokenIsCurrency0: false }, 5, 'me'); assert.equal(a.side, 'buy'); assert.equal(a.quoteAmount, '1'); assert.ok(Math.abs(a.price - .25) < 1e-9); const b = O.readSwap(log, { tokenIsCurrency0: true }, 5, 'me'); assert.equal(b.side, 'sell'); assert.equal(b.quoteAmount, '4'); assert.ok(Math.abs(b.price - 4) < 1e-9);
+});
 test('a crowded launch gets a higher chance than an empty one, and little data gives none', () => {
   const o = (w) => ({ wallets: w, trades: w * 2, late: w / 2, kept: .5, top: .2 }), rows = Array.from({ length: 200 }, (_, i) => ({ a: String(i), o: o(i % 60), day2: i % 60 > 40 }));
   assert.ok(O.chance(o(58), rows) > .8); assert.ok(O.chance(o(1), rows) < .1); assert.equal(O.chance(o(1), rows.slice(0, 99)), null); assert.equal(O.crowds(rows).reduce((s, c) => s + c.n, 0), 200);

@@ -3,7 +3,7 @@ import * as ink from './ink.mjs';
 import * as hookit from './hookit.mjs';
 import * as M from './model.mjs';
 import { Calls, judge } from './calls.mjs';
-import { firstHour, opening, chance, lastBefore, DAY } from './openings.mjs';
+import { firstHour, opening, chance, lastIn, DAY } from './openings.mjs';
 
 export const ROUND = 600; // a round every ten minutes
 const COINS = 8;
@@ -138,7 +138,7 @@ export class Machine {
           return;
         }
         for (const f of fs.filter((f) => f.kind === 'day2')) {
-          const total = (await hookit.stats(coin)).tradesIndexed, l = total ? await lastBefore(coin, total, f.due, 0) : null, v = !!l && l.timestamp > f.born + DAY;
+          const l = await lastIn({ contractAddress: coin }, f.born + DAY, f.due, 0), v = !!l;
           this.add({ type: 'mark', of: f.n, at: t, value: v ? 1 : 0, ...(v && { tx: l.txHash }), result: v === f.chance >= 0.5 ? 'hit' : 'miss' });
         }
         fs = fs.filter((f) => f.kind !== 'day2'); if (!fs.length) return;

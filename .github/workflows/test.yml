@@ -6,8 +6,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm test
@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the image and ask it for its health
         run: |
           docker build -t marigraph .
-          docker run -d --name m -p 8080:8080 marigraph
+          docker run -d --name marigraph -p 8080:8080 marigraph
           for i in $(seq 40); do sleep 2; curl -s localhost:8080/api/record?limit=1 | grep -q '"total":[1-9]' && curl -s localhost:8080/healthz && exit 0; done
-          docker logs m; exit 1
+          docker logs marigraph; exit 1

@@ -40,16 +40,17 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/healthz') { const s = machine.status(); return send(req, res, s.ok ? 200 : 503, s); }
     if (u.pathname === '/mcp') {
       if (req.method !== 'POST') return send(req, res, 405, { error: 'Send JSON-RPC with POST.' }, undefined, { ...cors, allow: 'POST' });
-      allow(req, 'api', 900); const r = await mcp(machine, await body(req)); if (!r) { res.writeHead(202, cors); return res.end(); } return send(req, res, 200, r, undefined, cors);
+      allow(req, 'api', 900); const q = await body(req); if (q?.params?.name === 'call') allow(req, 'call', 60); const r = await mcp(machine, q); if (!r) { res.writeHead(202, cors); return res.end(); } return send(req, res, 200, r, undefined, cors);
     }
     if (api) {
       const name = u.pathname.slice(5); allow(req, 'api', 900);
       if (req.method === 'POST') {
         if (name === 'launch') { const b = await body(req); allow(req, 'launch', 6); return send(req, res, 200, await launch(b), undefined, cors); }
+        if (name === 'call') { allow(req, 'call', 60); return send(req, res, 200, await T.call.run(await body(req)), undefined, cors); }
         if (name === 'stamp') { allow(req, 'stamp', 20); return send(req, res, 200, await stamp(machine, (await body(req)).tx), undefined, cors); }
       } else {
         if (name === 'options') return send(req, res, 200, { ...(await options()), stamp: STAMP }, undefined, cors);
-        if (Object.hasOwn(T, name)) { const a = Object.fromEntries(u.searchParams); for (const n of T[name].need || []) if (!a[n]) throw new UserError(`Add ?${n}= to the address.`); return send(req, res, 200, await T[name].run(a), undefined, cors); }
+        if (Object.hasOwn(T, name) && !T[name].write) { const a = Object.fromEntries(u.searchParams); for (const n of T[name].need || []) if (!a[n]) throw new UserError(`Add ?${n}= to the address.`); return send(req, res, 200, await T[name].run(a), undefined, cors); }
       }
       return send(req, res, 404, { error: 'There is nothing at this address. See /docs.' }, undefined, cors);
     }

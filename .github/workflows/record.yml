@@ -1,0 +1,25 @@
+name: Copy the record
+on:
+  schedule: [{ cron: "23 */6 * * *" }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: record
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Fetch the branch that holds the copies
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin record; then git worktree add ../copy -B record origin/record; else git worktree add --orphan -b record ../copy; fi
+      - run: node scripts/backup.mjs ../copy
+      - name: Save
+        run: |
+          cd ../copy
+          git add -A
+          git diff --cached --quiet || { git commit -m "Record up to $(node -p "require('./HEAD.json').entries") entries"; git push origin record; }

@@ -20,34 +20,50 @@ export function check(entries) {
   }
   return { ok: true, count: entries.length, head: prev };
 }
+class Numbers { // a growing list of plain numbers, eight bytes each
+  constructor() { this.a = new Float64Array(4096); this.length = 0; }
+  push(x) { if (this.length === this.a.length) { const b = new Float64Array(this.a.length * 2); b.set(this.a); this.a = b; } this.a[this.length++] = x; }
+}
+const short = (hash) => parseInt(hash.slice(0, 12), 16);
+// The record lives on disk. Memory keeps the start of every line and a piece of its hash, so years of it fit.
 export class Ledger {
   constructor(file) {
-    this.file = file; this.entries = [];
+    this.file = file; this.starts = new Numbers(); this.shorts = new Numbers(); this.size = 0; this.head = GENESIS;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (fs.existsSync(file)) {
-      // Read in pieces: a long record must not be held in memory twice while the server starts.
-      const fd = fs.openSync(file, 'r'), buf = Buffer.allocUnsafe(1 << 20); let rest = Buffer.alloc(0), whole = 0, prev = GENESIS;
-      try {
-        for (let got; (got = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
-          const part = Buffer.concat([rest, buf.subarray(0, got)]), end = part.lastIndexOf(10) + 1;
-          rest = part.subarray(end); whole += end;
-          for (const line of part.toString('utf8', 0, end).split('\n')) {
-            if (!line) continue;
-            const e = JSON.parse(line), i = this.entries.length, why = fault(e, i, prev);
-            if (why) throw new Error(`The record is broken at entry ${i}: ${why}. Refusing to write on top of it.`);
-            prev = e.hash; this.entries.push(e);
-          }
-        }
-      } finally { fs.closeSync(fd); }
-      if (rest.length) { fs.copyFileSync(file, file + '.cut'); fs.truncateSync(file, whole); } // a write cut short by a crash: drop only that unfinished line
-    }
+    if (!fs.existsSync(file)) return;
+    const rest = this.#read((e, start) => {
+      const i = this.count, why = fault(e, i, this.head);
+      if (why) throw new Error(`The record is broken at entry ${i}: ${why}. Refusing to write on top of it.`);
+      this.#note(e, start);
+    });
+    if (rest) { fs.copyFileSync(file, file + '.cut'); fs.truncateSync(file, this.size); } // a write cut short by a crash: drop only that unfinished line
   }
-  get head() { return this.entries.at(-1)?.hash ?? GENESIS; }
+  get count() { return this.starts.length; }
+  #note(e, start) { this.starts.push(start); this.shorts.push(short(e.hash)); this.head = e.hash; }
+  // Reads the file in pieces and hands over one entry at a time. Returns how many bytes are left after the last full line.
+  #read(each) {
+    const fd = fs.openSync(this.file, 'r'), buf = Buffer.allocUnsafe(1 << 20); let rest = Buffer.alloc(0), at = 0;
+    try {
+      for (let got; (got = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+        const part = Buffer.concat([rest, buf.subarray(0, got)]); let a = 0;
+        for (let b; (b = part.indexOf(10, a)) >= 0; a = b + 1) { if (b > a) each(JSON.parse(part.toString('utf8', a, b)), at + a); this.size = Math.max(this.size, at + b + 1); }
+        at += a; rest = Buffer.from(part.subarray(a));
+      }
+    } finally { fs.closeSync(fd); }
+    return rest.length;
+  }
+  each(f) { if (this.count) this.#read(f); }
+  slice(from, to = this.count) {
+    from = Math.max(0, from); to = Math.min(this.count, to); if (from >= to) return [];
+    const a = this.starts.a[from], b = to < this.count ? this.starts.a[to] : this.size, buf = Buffer.allocUnsafe(b - a), fd = fs.openSync(this.file, 'r');
+    try { fs.readSync(fd, buf, 0, buf.length, a); } finally { fs.closeSync(fd); }
+    return buf.toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  }
+  get(n) { return Number.isInteger(n) ? this.slice(n, n + 1)[0] ?? null : null; }
+  find(hash) { const s = short(hash); for (let i = 0; i < this.count; i++) if (this.shorts.a[i] === s) { const e = this.get(i); if (e.hash === hash) return e; } return null; }
   add(obj) {
-    const e = JSON.parse(JSON.stringify({ ...obj, n: this.entries.length, prev: this.head }));
-    e.hash = hashOf(e);
-    fs.appendFileSync(this.file, JSON.stringify(e) + '\n');
-    this.entries.push(e);
-    return e;
+    const e = JSON.parse(JSON.stringify({ ...obj, n: this.count, prev: this.head })); e.hash = hashOf(e);
+    const line = Buffer.from(JSON.stringify(e) + '\n'); fs.appendFileSync(this.file, line);
+    const start = this.size; this.size += line.length; this.#note(e, start); return e;
   }
 }

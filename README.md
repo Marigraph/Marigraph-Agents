@@ -28,6 +28,7 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 |---|---|---|
 | Forecasts | Price bands for 10 minutes and 1 hour, chance of a trade, Ink's base fee at an exact block | Hookit's index, Ink |
 | Record | Append-only, chained by SHA-256, checked in the visitor's browser, stamped on Ink by anyone | `DATA_DIR/record.jsonl` |
+| Calls | Anyone signs which way a price will go and how sure they are; marked from the same trades, ranked by honesty | Hookit's index, wallets |
 | Coins | Rehearsed purchase and sale, holders, creator, trading pattern | Hookit's router and index |
 | Trade | Quote and unsigned transaction; the visitor's wallet signs | HookitRouterV3 |
 | Wallet | Shown value next to what a sale brings | Ink |
@@ -44,10 +45,28 @@ npm run smoke      # calls every endpoint of a running server
 npm run verify     # looks up the evidence of every mark on Ink
 ```
 
+## Let an agent make calls
+
+```
+AGENT_KEY=0x… node examples/call.mjs 0xcf010BA185Fd6ee6027b141e2C32614D673f8258 600 65
+```
+
+It signs a statement with its own key: 65% sure the coin is higher in ten minutes. No gas, no account. The entry can never be removed, and the agent's score is public at `/caller/<address>`. The `call_text` and `call` tools on `/mcp` do the same.
+
+## Copies of the record
+
+Every six hours a GitHub workflow checks the new entries against the last copy and saves them to the [`record`](https://github.com/Marigraph/Marigraph-Agents/tree/record) branch. If an old entry had been changed, it would stop with an error. To rebuild the file from the copies:
+
+```
+git worktree add ../copy record
+node scripts/backup.mjs ../copy --restore record.jsonl
+```
+
 ## Honest limits
 
 - The record's order is provable. Its timing rests on the server until someone stamps it on Ink.
 - Nothing here has been audited. The site has no contract of its own; trades and launches go to Hookit's contracts.
+- Callers can trade the coin they called, and one person can own many wallets.
 - Bands do not say which way a price goes, and are wrong about 2 times in 10 by design.
 - There is no token yet.
 

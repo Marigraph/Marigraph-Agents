@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as M from '../src/model.mjs'; import { Ledger, check, canon } from '../src/ledger.mjs'; import { Machine } from '../src/machine.mjs'; import { mcp } from '../src/api.mjs'; import { bridgeHops } from '../src/ink.mjs';
+import { Calls, callText, judge, submit } from '../src/calls.mjs'; import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mari-')), 'r.jsonl');
 test('the width settles where 8 in 10 land inside', () => {
   let k = 0.3, hit = 0, s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -13,11 +14,11 @@ test('trade chance grows with pace and stays a probability', () => { const mk = 
 test('a coin that fell silent gets a low trade chance', () => { const tr = Array.from({ length: 150 }, (_, i) => ({ timestamp: 1e6 - 7200 - i * 60 })); assert.ok(M.tradeChance(tr, 1e6, 600) < 0.25); assert.ok(M.tradeChance(tr, 1e6 - 7200, 600) > 0.85); });
 test('wilson stays between 0 and 1', () => { assert.deepEqual(M.wilson(0, 0), [0, 1]); const [a, b] = M.wilson(0, 10); assert.equal(a, 0); assert.ok(b > 0.2 && b < 0.35); });
 test('the record finds an edit, a gap and a swap', () => {
-  const f = tmp(), l = new Ledger(f); for (let i = 0; i < 5; i++) l.add({ v: i }); assert.ok(check(l.entries).ok); assert.equal(new Ledger(f).entries.length, 5);
-  const c = () => structuredClone(l.entries); let e = c(); e[2].v = 9; assert.equal(check(e).at, 2); e = c(); e.splice(1, 1); assert.equal(check(e).ok, false); e = c(); [e[1], e[2]] = [e[2], e[1]]; assert.equal(check(e).ok, false);
+  const f = tmp(), l = new Ledger(f); for (let i = 0; i < 5; i++) l.add({ v: i }); assert.ok(check(l.slice(0)).ok); assert.equal(new Ledger(f).count, 5);
+  const c = () => l.slice(0); let e = c(); e[2].v = 9; assert.equal(check(e).at, 2); e = c(); e.splice(1, 1); assert.equal(check(e).ok, false); e = c(); [e[1], e[2]] = [e[2], e[1]]; assert.equal(check(e).ok, false);
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"v":3', '"v":4')); assert.throws(() => new Ledger(f), /broken at entry 3/);
 });
-test('a half-written last line is dropped, the rest kept', () => { const f = tmp(), l = new Ledger(f); l.add({ v: 1 }); fs.appendFileSync(f, '{"v":2,"n'); const m = new Ledger(f); assert.equal(m.entries.length, 1); m.add({ v: 3 }); assert.equal(new Ledger(f).entries.length, 2); });
+test('a half-written last line is dropped, the rest kept', () => { const f = tmp(), l = new Ledger(f); l.add({ v: 1 }); fs.appendFileSync(f, '{"v":2,"n'); const m = new Ledger(f); assert.equal(m.count, 1); m.add({ v: 3 }); assert.equal(new Ledger(f).count, 2); });
 test('canonical text ignores key order', () => assert.equal(canon({ b: 1, a: [1, { d: 2, c: 3 }] }), canon({ a: [1, { c: 3, d: 2 }], b: 1 })));
 test('a restart rebuilds the same state from the record', () => {
   const f = tmp(), a = new Machine(new Ledger(f), () => {}); const base = { type: 'forecast', round: 600, kind: 'price', horizon: 600, at: 0, due: 600, start: 1, low: .9, high: 1.1, plainLow: .9, plainHigh: 1.1, name: 'X' };
@@ -32,6 +33,32 @@ test('mcp lists and calls tools', async () => {
 test('no bridge is needed between a currency and itself', async () => assert.deepEqual(await bridgeHops('0xAb', '0xaB'), []));
 test('a record longer than one read is loaded whole, and a break in it is still found', () => {
   const f = tmp(), l = new Ledger(f), pad = 'é'.repeat(3000); for (let i = 0; i < 700; i++) l.add({ v: i, pad });
-  const m = new Ledger(f); assert.equal(m.entries.length, 700); assert.equal(m.head, l.head); assert.deepEqual(m.entries[400], l.entries[400]);
+  const m = new Ledger(f); assert.equal(m.count, 700); assert.equal(m.head, l.head); assert.deepEqual(m.get(400), l.get(400));
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"v":600', '"v":601')); assert.throws(() => new Ledger(f), /broken at entry 600/);
+});
+test('entries are read back from disk, by number, range and hash', () => {
+  const f = tmp(), l = new Ledger(f); for (let i = 0; i < 9000; i++) l.add({ v: i, name: i % 2 ? 'é' : 'e' });
+  for (const x of [l, new Ledger(f)]) { assert.equal(x.count, 9000); assert.equal(x.get(4321).v, 4321); assert.deepEqual(x.slice(8998).map((e) => e.v), [8998, 8999]); assert.deepEqual(x.slice(-5, 2).map((e) => e.v), [0, 1]); assert.equal(x.find(l.get(77).hash).n, 77); assert.equal(x.find('f'.repeat(64)), null); assert.equal(x.get(9000), null); assert.equal(x.get(1.5), null); assert.ok(check(x.slice(0)).ok); }
+  const m = new Ledger(f); m.add({ v: 'last' }); assert.equal(m.get(9000).v, 'last'); assert.ok(check(new Ledger(f).slice(0)).ok);
+});
+const COIN = '0xcf010BA185Fd6ee6027b141e2C32614D673f8258', tr = (...x) => x.map(([timestamp, price]) => ({ timestamp, price: String(price), txHash: '0x' + timestamp })).reverse();
+test('a call is marked from trades, and void when nobody traded', () => {
+  const c = { n: 3, at: 1000, due: 1600, up: 70 };
+  assert.equal(judge(c, tr([900, 1], [1500, 2], [1700, .1]), 1700).result, 'up'); assert.equal(judge(c, tr([900, 1], [1500, .5]), 1700).value, 0);
+  assert.equal(judge(c, tr([900, 1], [1700, 5]), 1700).result, 'void'); assert.equal(judge(c, tr([1500, 5]), 1700), null); assert.equal(judge(c, tr([1500, 5]), 4000).result, 'void');
+});
+test('callers are ranked by how honest their numbers are', () => {
+  const m = new Machine(new Ledger(tmp()), () => {}), go = (by, up, value) => { const c = m.add({ type: 'call', coin: COIN, by, up, at: 0, due: 1, horizon: 600 }); m.add({ type: 'mark', of: c.n, value, result: value ? 'up' : 'not up' }); };
+  for (let i = 0; i < 20; i++) { go('A', 70, i % 10 < 7 ? 1 : 0); go('B', 99, i % 10 < 7 ? 1 : 0); } go('C', 99, 1);
+  const t = m.calls.table(); assert.deepEqual(t.map((x) => x.by), ['A', 'B', 'C']); assert.ok(Math.abs(t[0].error - .21) < 1e-9); assert.equal(t[2].ranked, false); assert.equal(t[0].side, .7);
+  assert.deepEqual(new Machine(m.ledger, () => {}).calls.table(), t); assert.equal(m.score().written, 0);
+});
+test('only the signer of the exact text can write a call', async () => {
+  const real = fetch; globalThis.fetch = async (u) => String(u).includes('/api/launches') ? new Response(JSON.stringify({ pools: [{ contractAddress: COIN, ticker: 'HKT', trades24h: 99 }] })) : new Response('{}', { status: 500 });
+  try {
+    const me = privateKeyToAccount(generatePrivateKey()), m = new Machine(new Ledger(tmp()), () => {}), signed = Math.floor(Date.now() / 1000), c = { coin: COIN, horizon: 600, up: 65, signed }, sig = await me.signMessage({ message: callText(c) }), x = { ...c, by: me.address, sig };
+    for (const bad of [{ ...x, up: 66 }, { ...x, by: COIN }, { ...x, horizon: 3600 }]) await assert.rejects(submit(m, bad), /does not belong/);
+    await assert.rejects(submit(m, { ...x, signed: signed - 500 }), /older than two minutes/); await assert.rejects(submit(m, { ...x, up: 100 }), /1 to 99/); await assert.rejects(submit(m, { ...x, sig: '0x12' }), /malformed/);
+    const [a, b] = await Promise.allSettled([submit(m, x), submit(m, x)]); assert.equal([a, b].filter((r) => r.status === 'fulfilled').length, 1); assert.equal(m.calls.open.size, 1); assert.equal(m.ledger.count, 1);
+  } finally { globalThis.fetch = real; }
 });

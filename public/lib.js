@@ -49,12 +49,12 @@ export const legend = `<div class="legend"><span><svg viewBox="0 0 22 14"><path 
 
 // Check the whole record here, in this browser, without trusting the server's word for it.
 const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
-export async function verify(onStep) {
-  let prev = '0'.repeat(64), n = 0, total = 1; const enc = new TextEncoder();
+export async function fingerprint(e) { const { hash, ...rest } = e; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canon(rest))))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+export async function verify(onStep, from = 0) {
+  let prev = from ? null : '0'.repeat(64), n = from, total = from + 1;
   while (n < total) {
     const p = await api(`record?from=${n}&limit=2000`); total = p.total;
-    for (const e of p.entries) { const { hash, ...rest } = e; const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(canon(rest))))].map((b) => b.toString(16).padStart(2, '0')).join('');
-      if (e.n !== n || e.prev !== prev || h !== hash) return { ok: false, at: n }; prev = hash; n++; }
-    onStep?.(n, total); if (!p.entries.length) break;
-  } return { ok: true, n, head: prev };
+    for (const e of p.entries) { const h = await fingerprint(e); prev ??= e.prev; if (e.n !== n || e.prev !== prev || h !== e.hash) return { ok: false, at: n }; prev = h; n++; }
+    onStep?.(n - from, total - from); if (!p.entries.length) break;
+  } return { ok: true, n: n - from, head: prev };
 }

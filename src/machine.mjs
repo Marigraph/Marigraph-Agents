@@ -31,7 +31,7 @@ export class Machine {
       const f = this.open.get(e.of); this.open.delete(e.of); this.graded++;
       this.done.push({ forecast: f, mark: e }); if (this.done.length > KEEP * 1.2) this.done.splice(0, this.done.length - KEEP);
       if (e.result === 'void') { this.voids++; return; }
-      if (f.kind !== 'trade') { const key = f.kind + f.horizon; this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit'); }
+      if (f.kind !== 'trade') { const key = f.kind + f.horizon; this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit', f.kind === 'floor' ? M.FLOOR : M.TARGET); }
       this.count(f, e);
     }
   }
@@ -43,7 +43,9 @@ export class Machine {
       const b = s.steps.findLast((x) => f.chance >= x.from); b.n++; b.said += f.chance; b.came += m.value ? 1 : 0; return;
     }
     const s = this.sums[f.kind + f.horizon] ??= { n: 0, hits: 0, score: 0, plain: 0, width: 0 };
-    s.n++; if (m.result === 'hit') s.hits++; s.width += (f.high - f.low) / f.start;
+    s.n++; if (m.result === 'hit') s.hits++;
+    if (f.kind === 'floor') { s.width += 1 - f.low / f.start; s.score += M.floorScore(f.low, m.value); s.plain += M.floorScore(f.plainLow, m.value); return; }
+    s.width += (f.high - f.low) / f.start;
     s.score += M.intervalScore(f.low, f.high, m.value); s.plain += M.intervalScore(f.plainLow, f.plainHigh, m.value);
   }
   add(o) { const e = this.ledger.add(o); this.apply(e); return e; }
@@ -79,6 +81,9 @@ export class Machine {
           const k = this.k['price' + h] ?? 1, [lo, hi] = M.band(p0, w, k);
           rows.push({ ...base, kind: 'price', coin: p.contractAddress, name: p.ticker, unit: p.quoteAsset, horizon: h, at: t, due: t + h, start: sig(p0), low: sig(lo), high: sig(hi), plainLow: sig(p0 * Math.exp(-w)), plainHigh: sig(p0 * Math.exp(w)), chance: M.TARGET });
         }
+        // How deep it may dip within the hour. Busy coins need a second page of trades to see enough hours.
+        const more = tr.length === 200 && tr.at(-1).timestamp > t - 4 * 3600 ? tr.concat(await hookit.trades(p.contractAddress, 200, 200, 5e3)) : tr, d = M.rawFloor(more, t, 3600);
+        if (d) { const k = this.k.floor3600 ?? 1; rows.push({ ...base, kind: 'floor', coin: p.contractAddress, name: p.ticker, unit: p.quoteAsset, horizon: 3600, at: t, due: t + 3600, start: sig(p0), low: sig(p0 * Math.exp(-d * k)), plainLow: sig(p0 * Math.exp(-d)), chance: M.FLOOR }); }
         const h = 600, since = tr.filter((x) => x.timestamp > t - 86400).length;
         const plain = M.clamp(1 - Math.exp(-since * h / Math.min(86400, Math.max(h, t - tr.at(-1).timestamp))), 0.01, 0.99);
         rows.push({ ...base, kind: 'trade', coin: p.contractAddress, name: p.ticker, horizon: h, at: t, due: t + h, chance: +M.tradeChance(tr, t, h).toFixed(3), plain: +plain.toFixed(3) });
@@ -105,8 +110,11 @@ export class Machine {
           return;
         }
         const first = Math.min(...fs.map((f) => f.at)); let tr = [];
-        for (let o = 0; o < 1000; o += 200) { const page = await hookit.trades(coin, 200, o, 0); tr.push(...page); if (page.length < 200 || page.at(-1).timestamp < first) break; }
+        for (let o = 0; o < 1000; o += 200) { const page = await hookit.trades(coin, 200, o, 0); tr.push(...page); if (page.length < 200 || page.at(-1).timestamp <= first) break; }
+        const whole = tr.length % 200 !== 0 || tr.at(-1)?.timestamp <= first; // every trade since the forecasts were written
         for (const f of fs) {
+          if (f.kind === 'floor' && whole) { const l = M.lowBetween(tr, f.at, f.due), v = l ? Number(l.price) : f.start; this.add({ type: 'mark', of: f.n, at: t, value: sig(v), ...(l && { tx: l.txHash }), result: v >= f.low ? 'hit' : 'miss' }); continue; }
+          if (f.kind === 'floor') { if (t > f.due + 1800) this.add({ type: 'mark', of: f.n, at: t, result: 'void', why: 'The trades needed to mark this were out of reach.' }); continue; }
           if (f.type === 'call') { const m = judge(f, tr, t); if (m) this.add(m); continue; }
           const last = M.tradeAt(tr, f.due);
           if (!last) { if (t > f.due + 1800) this.add({ type: 'mark', of: f.n, at: t, result: 'void', why: 'The trades needed to mark this were out of reach.' }); continue; }
@@ -119,11 +127,11 @@ export class Machine {
 
   score() {
     const bands = (key) => {
-      const s = this.sums[key]; if (!s) return { n: 0, target: M.TARGET };
-      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target: M.TARGET, correction: this.k[key] ?? 1, score: s.score / s.n, plain: s.plain / s.n, width: s.width / s.n };
+      const target = key === 'floor3600' ? M.FLOOR : M.TARGET, s = this.sums[key]; if (!s) return { n: 0, target };
+      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target, correction: this.k[key] ?? 1, score: s.score / s.n, plain: s.plain / s.n, width: s.width / s.n };
     };
     const t = this.sums.trade, trade = t ? { n: t.n, score: t.score / t.n, plain: t.plain / t.n, steps: t.steps.map((x) => ({ from: x.from, to: x.to, n: x.n, said: x.n ? x.said / x.n : null, came: x.n ? x.came / x.n : null })) } : { n: 0 };
-    return { written: this.total, marked: this.graded - this.voids, voids: this.voids, open: this.open.size, price10: bands('price600'), price60: bands('price3600'), fee: bands('fee600'), trade };
+    return { written: this.total, marked: this.graded - this.voids, voids: this.voids, open: this.open.size, price10: bands('price600'), price60: bands('price3600'), fee: bands('fee600'), floor: bands('floor3600'), trade };
   }
   status() { return { ok: !this.error && now() - (this.lastOk ?? 0) < 120, error: this.error, started: this.started, lastRound: this.lastRound, nextRound: this.lastRound + ROUND, entries: this.ledger.count, head: this.ledger.head, now: now() }; }
 }

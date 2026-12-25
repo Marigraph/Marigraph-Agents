@@ -12,12 +12,25 @@ export const card = (p) => ({
   change24h: p.change24h, volume24h: p.volume24h, trades24h: p.trades24h ?? 0, pair: p.quoteAsset, launchedAt: p.launchedAt, tax: 1 + (p.hookTaxBps || 0) / 100, agent: !!p.launchedByAgent,
   hooks: Object.keys(p.hooks || {}).filter((k) => p.hooks[k]).map((k) => HOOKS[k] || k), tradable: p.rail === 'master',
 });
+// Coins that carry the name and ticker of an older one. Being first proves nothing, but being later is worth knowing.
+const plain = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), cid = (s) => /[A-Za-z0-9]{40,}/.exec(s || '')?.[0] ?? null;
+const twins = new WeakMap();
+function sameName(pools) {
+  let m = twins.get(pools); if (m) return m; m = new Map();
+  for (const p of pools) { const n = plain(p.name), k = plain(p.ticker); if (!n || !k) continue; const g = m.get(n + ' ' + k); if (g) g.push(p); else m.set(n + ' ' + k, [p]); }
+  for (const g of m.values()) g.sort((a, b) => a.launchedAt - b.launchedAt); twins.set(pools, m); return m;
+}
+export function family(p, pools) {
+  const g = (sameName(pools).get(plain(p.name) + ' ' + plain(p.ticker)) ?? []).filter((x) => x.contractAddress.toLowerCase() !== p.contractAddress.toLowerCase());
+  const row = (x) => ({ address: x.contractAddress, launchedAt: x.launchedAt, marketCap: x.marketCap, samePicture: !!cid(p.image) && cid(x.image) === cid(p.image) });
+  return { older: g.filter((x) => x.launchedAt < p.launchedAt).map(row), newer: g.filter((x) => x.launchedAt >= p.launchedAt).map(row) };
+}
 export async function listCoins(q = '', sort = 'volume', limit = 40) {
   const { pools } = await hookit.launches(); const s = q.trim().toLowerCase().replace(/^\$/, '');
   const key = { volume: (p) => p.volume24h || 0, cap: (p) => p.marketCap || 0, new: (p) => p.launchedAt, gain: (p) => p.trades24h >= 25 ? p.change24h || 0 : -1e9 }[sort] || ((p) => p.volume24h || 0);
   let r = s ? pools.filter((p) => p.ticker?.toLowerCase().includes(s) || p.name?.toLowerCase().includes(s) || p.contractAddress?.toLowerCase() === s) : [...pools];
   r.sort((a, b) => (s ? (b.ticker?.toLowerCase() === s) - (a.ticker?.toLowerCase() === s) : 0) || key(b) - key(a));
-  return { total: pools.length, coins: r.slice(0, limit).map(card) };
+  return { total: pools.length, coins: r.slice(0, limit).map((p) => ({ ...card(p), older: family(p, pools).older.length })) };
 }
 
 export async function readCoin(address) {
@@ -33,6 +46,10 @@ export async function readCoin(address) {
     add(lost > 0.25 ? 'bad' : lost > 0.12 ? 'warn' : 'good', `Buying and selling back costs ${pct(lost)}`, trip.pair ? `Tested with about $${trip.usd} of ${trip.pair}, the pair it trades in, because Hookit's router has no road from ETH. Every fee and the price impact is inside.` : `0.01 ETH in, ${Number(formatUnits(BigInt(trip.back), 18)).toFixed(5)} ETH out, both quoted just now with every fee and the price impact inside.`);
   } else if (trip.ok === false) add('bad', 'The sale is refused right now', trip.why);
   else add('unknown', 'Could not test a sale', trip.why);
+  const fam = family(p, (await hookit.launches()).pools), many = (n) => n === 1 ? 'One newer coin uses' : `${n} newer coins use`;
+  if (fam.older.length) add(fam.older.some((x) => x.samePicture) ? 'bad' : 'warn', 'An older coin has the same name and ticker', `${fam.older[0].samePicture ? 'It has the same picture too. ' : ''}The oldest one is ${fam.older[0].address}. Make sure you have the one you meant.`);
+  else if (fam.newer.length) add('good', 'This is the oldest coin with its name and ticker', `${many(fam.newer.length)} the same ones. Compare the whole address before you buy. Being first does not prove who made it.`);
+  else add('good', 'No other Hookit coin has this name and ticker', 'Compared with every coin on Hookit.');
   let top10 = null, dev = null;
   if (holders?.length) {
     // Pools and vaults are contracts that hold coins for everyone, so they are left out.
@@ -55,7 +72,7 @@ export async function readCoin(address) {
   add(tax > 6 ? 'warn' : 'good', `Every trade pays about ${tax}%`, 'Hookit\'s 1% plus the tax the creator chose. An opening tax or a dynamic fee can add to it.');
   const t = tr?.length ? now() - tr[0].timestamp : null;
   if (t != null) add(t > 86400 ? 'warn' : 'good', t < 3600 ? `Last trade ${Math.max(1, Math.round(t / 60))} minutes ago` : `Last trade ${Math.round(t / 3600)} hours ago`, `${p.trades24h ?? st?.trades24h ?? 0} trades in the last 24 hours.`);
-  return { coin: card(p), description: String(p.description || '').slice(0, 400), creator: p.creatorWallet || p.creator, facts, roundTrip: trip, top10, creatorPct: dev, readAt: Math.floor(now()),
+  return { coin: card(p), description: String(p.description || '').slice(0, 400), creator: p.creatorWallet || p.creator, facts, roundTrip: trip, top10, creatorPct: dev, copies: fam, holders: st?.holdersIndexed ?? null, readAt: Math.floor(now()),
     trades: (tr || []).slice(0, 150).map((x) => ({ t: x.timestamp, p: Number(x.price), side: x.side, tx: x.txHash })) };
 }
 

@@ -29,7 +29,7 @@ function send(req, res, code, body, type = 'application/json; charset=utf-8', ex
   h['content-length'] = b.length; res.writeHead(code, h); res.end(req.method === 'HEAD' ? undefined : b);
 }
 async function body(req) {
-  let s = ''; for await (const c of req) { s += c; if (s.length > 20000) throw new UserError('That request is too large.', 413); }
+  let s = ''; for await (const c of req) { s += c; if (s.length > 120000) throw new UserError('That request is too large.', 413); }
   try { return JSON.parse(s || '{}'); } catch { throw new UserError('The request is not valid JSON.'); }
 }
 const server = http.createServer(async (req, res) => {
@@ -47,6 +47,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         if (name === 'launch') { const b = await body(req); allow(req, 'launch', 6); return send(req, res, 200, await launch(b), undefined, cors); }
         if (name === 'call') { allow(req, 'call', 60); return send(req, res, 200, await T.call.run(await body(req)), undefined, cors); }
+        if (name === 'check') return send(req, res, 200, await T.check.run(await body(req)), undefined, cors);
         if (name === 'stamp') { allow(req, 'stamp', 20); return send(req, res, 200, await stamp(machine, (await body(req)).tx), undefined, cors); }
       } else {
         if (name === 'options') return send(req, res, 200, { ...(await options()), stamp: STAMP }, undefined, cors);

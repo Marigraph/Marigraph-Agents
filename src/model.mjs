@@ -1,4 +1,5 @@
 // The mathematics, with no network in it.
+export const FLOOR = 0.95; // a floor should hold 95 times in 100
 export const TARGET = 0.8; // a band should hold the outcome 8 times in 10
 export const quantile = (a, q) => {
   if (!a.length) return 0;
@@ -37,7 +38,7 @@ export function rawWidth(trades, now, h) {
 // Adaptive conformal step: a miss widens the next bands, a hit narrows them a little.
 // At 8 hits to 2 misses the two pushes cancel out, so the width settles where the target is met.
 export const STEP = 0.06;
-export const learn = (k, hit) => clamp(k * Math.exp(STEP * ((hit ? 0 : 1) - (1 - TARGET))), 0.3, 6);
+export const learn = (k, hit, target = TARGET) => clamp(k * Math.exp((target === FLOOR ? 0.02 : STEP) * ((hit ? 0 : 1) - (1 - target))), 0.3, 6); // the floor learns slower: its misses are rare and arrive an hour late
 export function band(p0, width, k) { const w = width * k; return [p0 * Math.exp(-w), p0 * Math.exp(w)]; }
 
 // Chance of at least one trade within h seconds: how often the latest windows of that length had one.
@@ -58,3 +59,16 @@ export function wilson(k, n, z = 1.96) {
   const p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), s = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
   return [clamp((c - s) / d, 0, 1), clamp((c + s) / d, 0, 1)];
 }
+// The floor: how deep the price dips inside an hour. It should hold 95 times in 100.
+export function lowBetween(trades, a, b) { let m = null; for (const x of trades) if (x.timestamp > a && x.timestamp <= b && (!m || Number(x.price) < Number(m.price))) m = x; return m; }
+export function rawFloor(trades, now, h, step = 300, max = 72) {
+  const oldest = trades.at(-1)?.timestamp ?? now, d = [];
+  for (let i = 0; i < max; i++) {
+    const end = now - i * step, start = end - h; if (start < oldest) break;
+    const a = tradeAt(trades, start), low = lowBetween(trades, start, end);
+    d.push(low ? Math.max(0, Math.log(Number(a.price) / Number(low.price))) : 0);
+  }
+  return d.length < 6 ? null : clamp(weightedQuantile(d, FLOOR), 0.005, 2);
+}
+// Quantile loss in log price: being broken costs 19 times more than being too deep. Lower is better.
+export const floorScore = (low, x) => { const u = Math.log(x) - Math.log(low); return u >= 0 ? (1 - FLOOR) * u : -FLOOR * u; };

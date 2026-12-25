@@ -19,12 +19,17 @@ export const span = (s) => s < 60 ? `${Math.max(0, Math.round(s))} seconds` : s 
 export const hz = (h) => h === 3600 ? '1 hour' : `${h / 60} minutes`;
 export const EX = 'https://explorer.inkonchain.com/';
 export const wait = (t) => `<p class="wait" role="status">${esc(t)}</p>`, oops = (e) => `<p class="note err" role="alert">${esc(e.message || e)}</p>`;
-export const coinCell = (c) => `<a class="coin" href="/coin/${esc(c.address)}">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" width="34" height="34">` : '<span class="ph"></span>'}<span><b>${esc(c.symbol)}</b><small>${esc(c.name)}</small></span></a>`;
+export const coinCell = (c) => `<a class="coin" href="/coin/${esc(c.address)}">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" width="34" height="34">` : '<span class="ph"></span>'}<span><b>${esc(c.symbol)}</b><small>${esc(c.name)}${c.older ? '. <i class="later">Newer copy of a name</i>' : ''}</small></span></a>`;
 let tt; export function toast(m) { $('#toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => { $('#toast').textContent = ''; }, 6000); }
 
 const tip = () => $('#tip');
 addEventListener('pointermove', (e) => { const t = e.target.closest?.('[data-tip]'); if (!t) { tip().hidden = true; return; } showTip(t.dataset.tip, e.clientX, e.clientY); });
 export function showTip(text, x, y) { const n = tip(); n.textContent = text; n.hidden = false; const w = n.offsetWidth, h = n.offsetHeight; n.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 14)) + 'px'; n.style.top = (y + h + 24 > innerHeight ? y - h - 12 : y + 16) + 'px'; }
+
+// One forecast, call or stamp in plain words, and how it came out.
+export const move = (f, v) => signed(v / f.start - 1);
+export const says = (e, f) => !f ? `The hash of entry ${int(e.of)} was stamped on Ink in block ${int(e.block)}` : f.type === 'call' ? `${f.up}% that ${f.name} is higher ${hz(f.horizon)} later` : f.kind === 'trade' ? `${pct(f.chance, 0)} chance that ${f.name} trades within ${hz(f.horizon)}` : f.kind === 'floor' ? `${f.name} does not fall more than ${pct(1 - f.low / f.start)} within ${hz(f.horizon)}` : f.kind === 'fee' ? `Ink's base fee stays between ${move(f, f.low)} and ${move(f, f.high)} at block ${int(f.dueBlock)}` : `${f.name} is between ${move(f, f.low)} and ${move(f, f.high)} in ${hz(f.horizon)}`;
+export const came = (f, m) => !f ? '' : !m ? 'Still open' : m.result === 'void' ? 'Void' : f.type === 'call' ? `${signed(m.end / m.start - 1)}, ${m.value ? 'higher' : 'not higher'}` : f.kind === 'trade' ? (m.value ? 'It traded' : 'No trade') : f.kind === 'floor' ? `Lowest ${move(f, m.value)}, ${m.result === 'hit' ? 'held' : 'broken'}` : `${move(f, m.value)}, ${m.result === 'hit' ? 'inside' : 'outside'}`;
 
 // The chart strip: a step line for the price, a band for each forecast, a mark for each outcome.
 export function strip(el, d, h) {

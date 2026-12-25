@@ -18,7 +18,7 @@ export async function ask(text, machine) {
   if (coin && has(q, 'forecast', 'next', 'will', 'hour', 'akan', 'jam', 'naik', 'turun', 'ramal\\w*', 'prediksi')) {
     const open = [...machine.open.values()].filter((f) => f.coin?.toLowerCase() === coin.address.toLowerCase());
     if (open.length) {
-      const lines = open.map((f) => f.kind === 'price' ? `Its price should be between ${f.low} and ${f.high} ${f.unit} at ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 8 times in 10.` : `Chance of a trade before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC: ${pct(f.chance)}.`);
+      const lines = open.map((f) => f.kind === 'floor' ? `It should not fall below ${f.low} ${f.unit} before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 95 times in 100.` : f.kind === 'price' ? `Its price should be between ${f.low} and ${f.high} ${f.unit} at ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 8 times in 10.` : `Chance of a trade before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC: ${pct(f.chance)}.`);
       return { answer: `${coin.symbol} has ${open.length} open forecasts.`, lines: [...lines, 'A band says how far the price may move, not which way.'], links: [link('See the forecasts', '/forecasts')] };
     }
     return { answer: `I have no open forecast for ${coin.symbol}.`, lines: ['Each round covers the eight busiest coins on Hookit, and this one is not among them now.'], links: [link('See the forecasts', '/forecasts'), link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] };

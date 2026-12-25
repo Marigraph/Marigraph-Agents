@@ -62,3 +62,22 @@ test('only the signer of the exact text can write a call', async () => {
     const [a, b] = await Promise.allSettled([submit(m, x), submit(m, x)]); assert.equal([a, b].filter((r) => r.status === 'fulfilled').length, 1); assert.equal(m.calls.open.size, 1); assert.equal(m.ledger.count, 1);
   } finally { globalThis.fetch = real; }
 });
+import { effects, PERMIT2 } from '../src/check.mjs'; import { family } from '../src/desks.mjs'; import * as Mo from '../src/model.mjs'; import { encodeAbiParameters } from 'viem';
+test('a floor is learned, marked by the lowest trade and scored on its own', () => {
+  const t = tr([100, 10], [200, 8], [300, 9], [5000, 4]); assert.equal(Mo.lowBetween(t, 100, 300).price, '8'); assert.equal(Mo.lowBetween(t, 300, 4000), null);
+  assert.ok(Mo.floorScore(8, 7.9) > Mo.floorScore(8, 8.1)); let k = 1; for (let i = 0; i < 20; i++) k = Mo.learn(k, i !== 0, Mo.FLOOR); assert.ok(Math.abs(k - 1) < 1e-9);
+  const m = new Machine(new Ledger(tmp()), () => {}), f = (low, value) => { const e = m.add({ type: 'forecast', round: 600, kind: 'floor', coin: COIN, name: 'X', horizon: 3600, at: 0, due: 3600, start: 10, low, plainLow: 9 }); m.add({ type: 'mark', of: e.n, at: 1, value, result: value >= low ? 'hit' : 'miss' }); };
+  f(8, 9); f(8, 7); const s = m.score(); assert.equal(s.floor.n, 2); assert.equal(s.floor.hits, 1); assert.equal(s.floor.target, .95); assert.ok(Math.abs(s.floor.width - .2) < 1e-9); assert.equal(s.price60.n, 0); assert.deepEqual(new Machine(m.ledger, () => {}).score(), s);
+});
+test('the check adds up what leaves, arrives and stays approved for one wallet only', () => {
+  const pad = (a) => '0x' + a.slice(2).toLowerCase().padStart(64, '0'), me = '0x' + 'a1'.repeat(20), you = '0x' + 'b2'.repeat(20), t = '0x' + 'c3'.repeat(20), T = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', A = '0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925', n = (x) => '0x' + x.toString(16).padStart(64, '0');
+  const r = effects([{ address: t, topics: [T, pad(me), pad(you)], data: n(100n) }, { address: t, topics: [T, pad(you), pad(me)], data: n(30n) }, { address: t, topics: [T, pad(you), pad(COIN)], data: n(999n) }, { address: COIN, topics: [T, pad(me), pad(me)], data: n(5n) }, { address: you, topics: [T, pad(you), pad(me), n(7n)], data: '0x' },
+    { address: t, topics: [A, pad(me), pad(you)], data: n(9n) }, { address: t, topics: [A, pad(me), pad(you)], data: n(0n) }, { address: t, topics: [A, pad(you), pad(me)], data: n(9n) },
+    { address: PERMIT2, topics: ['0xda9fa7c1b00402c17d0161b249b1ab8bbec047c5a52207b9c112deffd817036b', pad(me), pad(t), pad(you)], data: encodeAbiParameters([{ type: 'uint160' }, { type: 'uint48' }], [50n, 99]) }], me);
+  assert.deepEqual(r.move, [[t, -70n]]); assert.deepEqual(r.nfts, [{ token: you, id: '7', way: 'in' }]); assert.equal(r.approvals.length, 2); assert.equal(r.approvals[0].amount, 0n); assert.equal(r.approvals[1].via, 'Permit2'); assert.equal(r.approvals[1].amount, 50n);
+});
+test('a newer coin with an old name is recognised', () => {
+  const P = (contractAddress, name, ticker, launchedAt, image) => ({ contractAddress, name, ticker, launchedAt, image }), cid = 'ipfs://' + 'Q'.repeat(46);
+  const all = [P('0x1', 'Marigraph', 'GRAPH', 5, cid), P('0x2', 'mari graph', '$graph', 9, cid), P('0x3', 'Other', 'GRAPH', 1, cid)];
+  assert.equal(family(all[1], all).older[0].address, '0x1'); assert.equal(family(all[1], all).older[0].samePicture, true); assert.equal(family(all[0], all).older.length, 0); assert.equal(family(all[0], all).newer.length, 1); assert.equal(family(all[2], all).newer.length, 0);
+});

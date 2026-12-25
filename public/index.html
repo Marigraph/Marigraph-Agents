@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marigraph</title>
+<meta name="description" content="An agent on Ink that writes its forecasts for Hookit coins before the outcome, then marks every one of them against the chain.">
+<meta name="theme-color" content="#afc6ce">
+<meta property="og:title" content="Marigraph"><meta property="og:description" content="Forecasts for Hookit coins on Ink, written before the outcome and marked after."><meta property="og:image" content="/art/share.png">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/ibarra-real-nova-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="/"><img src="/mark.svg" alt="" width="30" height="30"><span>Marigraph</span></a>
+<button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+<nav id="nav"><a href="/forecasts">Forecasts</a><a href="/coins">Coins</a><a href="/trade">Trade</a><a href="/wallet">Wallet</a><a href="/launch">Launch</a><a href="/record">Record</a><a href="/docs">Docs</a><button class="btn small" id="connect">Connect wallet</button></nav></header>
+<main id="main" tabindex="-1"></main>
+<footer><div class="wrap foot"><div><b>Marigraph</b><p>Forecasts for Hookit coins on Ink. Written first, marked after.</p></div><p>A forecast here is a calculation, not financial advice. Most launched coins lose their value. Marigraph never holds your money or your keys, and it is not run by Ink, Kraken or Hookit.</p><p><a href="/docs">Docs</a><a href="/record">Record</a><a href="/docs#agents">For agents</a><a href="https://www.hookit.fun" rel="noopener">Hookit</a><a href="https://explorer.inkonchain.com" rel="noopener">Ink explorer</a></p></div></footer>
+<div id="toast" role="status" aria-live="polite"></div><div id="tip" hidden></div>
+<noscript><p class="wrap">Marigraph needs JavaScript. The same readings are at /api/forecasts and /api/score.</p></noscript>
+<script type="module" src="/app.js"></script>
+</body></html>

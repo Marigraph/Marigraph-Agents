@@ -1,0 +1,67 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { Ledger } from './ledger.mjs';
+import { Machine } from './machine.mjs';
+import { tools, options, stamp, mcp, STAMP } from './api.mjs';
+import { launch } from './desks.mjs';
+import { UserError } from './ink.mjs';
+import { catalog } from './hookit.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..'), PUB = path.join(ROOT, 'public');
+const PORT = +(process.env.PORT || 4321), DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
+const machine = new Machine(new Ledger(path.join(DATA, 'record.jsonl')));
+const T = tools(machine);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy': "default-src 'self'; img-src 'self' data: https://www.hookit.fun; style-src 'self' 'unsafe-inline'; connect-src 'self' https://rpc-gel.inkonchain.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
+
+// Token bucket per visitor. TRUST_PROXY=1 behind a host that sets x-forwarded-for.
+const hits = new Map(); setInterval(() => hits.clear(), 600e3).unref();
+function allow(req, name, max) {
+  const ip = process.env.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim() || req.socket.remoteAddress : req.socket.remoteAddress;
+  const k = name + ip, n = (hits.get(k) || 0) + 1; hits.set(k, n);
+  if (n > max) throw new UserError('Too many requests. Wait a few minutes and try again.', 429);
+}
+function send(req, res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
+  let b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)); const h = { ...SEC, 'content-type': type, ...extra };
+  if (b.length > 1200 && /text|json|javascript|svg/.test(type) && /gzip/.test(req.headers['accept-encoding'] || '')) { b = zlib.gzipSync(b, { level: 5 }); h['content-encoding'] = 'gzip'; h.vary = 'accept-encoding'; }
+  h['content-length'] = b.length; res.writeHead(code, h); res.end(req.method === 'HEAD' ? undefined : b);
+}
+async function body(req) {
+  let s = ''; for await (const c of req) { s += c; if (s.length > 20000) throw new UserError('That request is too large.', 413); }
+  try { return JSON.parse(s || '{}'); } catch { throw new UserError('The request is not valid JSON.'); }
+}
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'), api = u.pathname.startsWith('/api/') || u.pathname === '/mcp';
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, mcp-protocol-version, mcp-session-id', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'cache-control': 'no-store' };
+  try {
+    if (api && req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+    if (u.pathname === '/healthz') { const s = machine.status(); return send(req, res, s.ok ? 200 : 503, s); }
+    if (u.pathname === '/mcp') {
+      if (req.method !== 'POST') return send(req, res, 405, { error: 'Send JSON-RPC with POST.' }, undefined, { ...cors, allow: 'POST' });
+      allow(req, 'api', 900); const r = await mcp(machine, await body(req)); if (!r) { res.writeHead(202, cors); return res.end(); } return send(req, res, 200, r, undefined, cors);
+    }
+    if (api) {
+      const name = u.pathname.slice(5); allow(req, 'api', 900);
+      if (req.method === 'POST') {
+        if (name === 'launch') { const b = await body(req); allow(req, 'launch', 6); return send(req, res, 200, await launch(b), undefined, cors); }
+        if (name === 'stamp') { allow(req, 'stamp', 20); return send(req, res, 200, await stamp(machine, (await body(req)).tx), undefined, cors); }
+      } else {
+        if (name === 'options') return send(req, res, 200, { ...(await options()), stamp: STAMP }, undefined, cors);
+        if (Object.hasOwn(T, name)) { const a = Object.fromEntries(u.searchParams); for (const n of T[name].need || []) if (!a[n]) throw new UserError(`Add ?${n}= to the address.`); return send(req, res, 200, await T[name].run(a), undefined, cors); }
+      }
+      return send(req, res, 404, { error: 'There is nothing at this address. See /docs.' }, undefined, cors);
+    }
+    if (!['GET', 'HEAD'].includes(req.method)) return send(req, res, 405, 'Method not allowed', 'text/plain');
+    const f = path.join(PUB, path.normalize(decodeURIComponent(u.pathname)));
+    if (f.startsWith(PUB + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) { const e = path.extname(f); return send(req, res, 200, fs.readFileSync(f), TYPES[e] || 'application/octet-stream', { 'cache-control': /woff2|webp/.test(e) ? 'public, max-age=604800' : 'no-cache' }); }
+    if (path.extname(u.pathname)) return send(req, res, 404, 'Not found', 'text/plain');
+    send(req, res, 200, fs.readFileSync(path.join(PUB, 'index.html')), TYPES['.html'], { 'cache-control': 'no-cache' });
+  } catch (e) {
+    const user = e instanceof UserError; if (!user) console.error(u.pathname, e.message?.split('\n')[0]);
+    if (!res.headersSent) send(req, res, user ? e.status : e instanceof URIError ? 400 : 502, { error: user ? e.message : 'A source did not answer. Try again in a moment.' }, undefined, api ? cors : {});
+  }
+});
+server.listen(PORT, () => { console.log(`Marigraph on http://localhost:${PORT}`); machine.start(); catalog().catch(() => {}); });
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { machine.stop(); server.close(); setTimeout(() => process.exit(0), 300); });

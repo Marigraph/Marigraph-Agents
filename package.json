@@ -1,0 +1,29 @@
+{
+  "name": "marigraph",
+  "version": "0.1.0",
+  "description": "Forecasts for Hookit coins on Ink, written before the outcome and marked after",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/core.test.mjs",
+    "backtest": "node test/backtest.mjs",
+    "smoke": "node test/smoke.mjs",
+    "verify": "node test/verify-marks.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/ibarra-real-nova": "^5.3.1",
+    "@fontsource/public-sans": "^5.3.1",
+    "@fontsource/red-hat-mono": "^5.3.1",
+    "viem": "^2.58.15"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

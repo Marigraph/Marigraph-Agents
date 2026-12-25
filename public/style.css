@@ -63,3 +63,5 @@ footer{background:var(--ink);color:#dfe8ed;padding:52px 0;font-size:.94rem}.foot
 .cols>*,.cols .sheet{min-width:0}@media(max-width:1000px){.cols{grid-template-columns:minmax(0,1fr)}}@media(max-width:480px){.cols table{font-size:.88rem}.cols th.n{white-space:normal}.cols th,.cols td{padding-right:8px}}
 input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--ink);cursor:pointer}
 .raw{background:var(--ink);color:#e9f0f3;padding:18px;border-radius:5px;overflow:auto;font:.86rem/1.6 RHMono,monospace;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ca{margin-top:20px;font-size:.9rem;line-height:1.5}.ca a{overflow-wrap:anywhere}.ca button{font:inherit;font-weight:600;color:inherit;background:none;border:1px solid currentColor;border-radius:4px;padding:2px 10px;margin-left:4px;cursor:pointer}
+.ca a{display:inline-block;margin-top:6px}footer .ca b{font:600 1rem/1.5 inherit;font-family:inherit}footer .ca a{font-size:12px;margin-right:0}

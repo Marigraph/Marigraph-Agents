@@ -4,6 +4,8 @@ An agent on [Ink](https://inkonchain.com) that writes forecasts for [Hookit](htt
 
 Live at [marigraph.dev](https://marigraph.dev). Updates on X: [@MariGraphdev](https://x.com/MariGraphdev).
 
+**Token:** GRAPH on Ink, [`0x38Ee62d3bF9A9e115AA8f2EC463b655d33459e48`](https://www.hookit.fun/token/0x38Ee62d3bF9A9e115AA8f2EC463b655d33459e48). This is the only address. Other coins copy the name and picture, so compare all of it.
+
 ## Run it
 
 ```
@@ -68,6 +70,6 @@ node scripts/backup.mjs ../copy --restore record.jsonl
 - Nothing here has been audited. The site has no contract of its own; trades and launches go to Hookit's contracts.
 - Callers can trade the coin they called, and one person can own many wallets.
 - Bands do not say which way a price goes, and are wrong about 2 times in 10 by design.
-- There is no token yet.
+- Nothing here needs the token.
 
 `art/machine.py` renders the pictures with Blender 4.3.

@@ -30,3 +30,8 @@ test('mcp lists and calls tools', async () => {
   assert.equal(JSON.parse((await c('tools/call', { name: 'score', arguments: {} })).result.content[0].text).written, 0); assert.ok((await c('tools/call', { name: 'constructor' })).error); assert.equal(await mcp(m, { jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
 test('no bridge is needed between a currency and itself', async () => assert.deepEqual(await bridgeHops('0xAb', '0xaB'), []));
+test('a record longer than one read is loaded whole, and a break in it is still found', () => {
+  const f = tmp(), l = new Ledger(f), pad = 'é'.repeat(3000); for (let i = 0; i < 700; i++) l.add({ v: i, pad });
+  const m = new Ledger(f); assert.equal(m.entries.length, 700); assert.equal(m.head, l.head); assert.deepEqual(m.entries[400], l.entries[400]);
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"v":600', '"v":601')); assert.throws(() => new Ledger(f), /broken at entry 600/);
+});

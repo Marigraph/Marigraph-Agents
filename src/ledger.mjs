@@ -10,14 +10,13 @@ export function canon(v) {
   return JSON.stringify(v);
 }
 export const hashOf = (e) => { const { hash, ...rest } = e; return createHash('sha256').update(canon(rest)).digest('hex'); };
+const fault = (e, i, prev) => e.n !== i ? 'an entry is missing' : e.prev !== prev ? 'it does not follow the entry before it' : hashOf(e) !== e.hash ? 'its text was changed' : null;
 export function check(entries) {
   let prev = GENESIS;
   for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
-    if (e.n !== i) return { ok: false, at: i, why: 'an entry is missing' };
-    if (e.prev !== prev) return { ok: false, at: i, why: 'it does not follow the entry before it' };
-    if (hashOf(e) !== e.hash) return { ok: false, at: i, why: 'its text was changed' };
-    prev = e.hash;
+    const why = fault(entries[i], i, prev);
+    if (why) return { ok: false, at: i, why };
+    prev = entries[i].hash;
   }
   return { ok: true, count: entries.length, head: prev };
 }
@@ -26,13 +25,21 @@ export class Ledger {
     this.file = file; this.entries = [];
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (fs.existsSync(file)) {
-      let text = fs.readFileSync(file, 'utf8');
-      if (text && !text.endsWith('\n')) { // a write cut short by a crash: drop only that unfinished line
-        text = text.slice(0, text.lastIndexOf('\n') + 1); fs.copyFileSync(file, file + '.cut'); fs.writeFileSync(file, text);
-      }
-      this.entries = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-      const c = check(this.entries);
-      if (!c.ok) throw new Error(`The record is broken at entry ${c.at}: ${c.why}. Refusing to write on top of it.`);
+      // Read in pieces: a long record must not be held in memory twice while the server starts.
+      const fd = fs.openSync(file, 'r'), buf = Buffer.allocUnsafe(1 << 20); let rest = Buffer.alloc(0), whole = 0, prev = GENESIS;
+      try {
+        for (let got; (got = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+          const part = Buffer.concat([rest, buf.subarray(0, got)]), end = part.lastIndexOf(10) + 1;
+          rest = part.subarray(end); whole += end;
+          for (const line of part.toString('utf8', 0, end).split('\n')) {
+            if (!line) continue;
+            const e = JSON.parse(line), i = this.entries.length, why = fault(e, i, prev);
+            if (why) throw new Error(`The record is broken at entry ${i}: ${why}. Refusing to write on top of it.`);
+            prev = e.hash; this.entries.push(e);
+          }
+        }
+      } finally { fs.closeSync(fd); }
+      if (rest.length) { fs.copyFileSync(file, file + '.cut'); fs.truncateSync(file, whole); } // a write cut short by a crash: drop only that unfinished line
     }
   }
   get head() { return this.entries.at(-1)?.hash ?? GENESIS; }

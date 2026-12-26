@@ -15,7 +15,7 @@ export function together(a, b, step = 300) {
   const out = { bars: x.length, need: NEED };
   if (x.length < NEED.bars) return { ...out, pass: false, failed: 'bars', why: `They traded in the same five-minute steps ${x.length} times. At least ${NEED.bars} are needed.` };
   const f = fit(x, y), h = x.length >> 1, one = fit(x.slice(0, h), y.slice(0, h)), two = fit(x.slice(h), y.slice(h)); out.corr = +f.corr.toFixed(3);
-  if (f.corr < NEED.corr) return { ...out, pass: false, failed: 'corr', why: `Their moves match only ${f.corr.toFixed(2)} on a scale from -1 to 1. At least ${NEED.corr} is needed.` };
+  if (f.corr < NEED.corr) return { ...out, pass: false, failed: 'corr', why: `Their moves match only ${out.corr.toFixed(2)} on a scale from -1 to 1. At least ${NEED.corr} is needed.` };
   const drift = Math.abs(one.beta - two.beta) / Math.max(1e-9, Math.abs(f.beta)); out.drift = +drift.toFixed(3);
   if (drift > NEED.drift) return { ...out, pass: false, failed: 'drift', why: 'The link changed too much between the first half and the second half of the day.' };
   return { ...out, pass: true, beta: +f.beta.toFixed(3) };

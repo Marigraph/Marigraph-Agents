@@ -16,7 +16,7 @@ export const usd = (x) => x == null ? 'unknown' : x >= 1e6 ? '$' + (x / 1e6).toF
 export const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 export const when = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 export const span = (s) => s < 60 ? `${Math.max(0, Math.round(s))} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`;
-export const hz = (h) => h === 3600 ? '1 hour' : `${h / 60} minutes`;
+export const hz = (h) => h === 86400 ? '24 hours' : h === 3600 ? '1 hour' : `${h / 60} minutes`;
 export const EX = 'https://explorer.inkonchain.com/';
 export const wait = (t) => `<p class="wait" role="status">${esc(t)}</p>`, oops = (e) => `<p class="note err" role="alert">${esc(e.message || e)}</p>`;
 export const coinCell = (c) => `<a class="coin" href="/coin/${esc(c.address)}">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" width="34" height="34">` : '<span class="ph"></span>'}<span><b>${esc(c.symbol)}</b><small>${esc(c.name)}${c.older ? '. <i class="later">Newer copy of a name</i>' : ''}</small></span></a>`;

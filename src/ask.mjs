@@ -2,6 +2,7 @@
 import * as D from './desks.mjs';
 import { UserError } from './ink.mjs';
 import { trustBoard } from './trust.mjs';
+import { room } from './room.mjs';
 const has = (q, ...w) => w.some((x) => new RegExp(`(^|[^a-z0-9])(${x})([^a-z0-9]|$)`, 'i').test(q));
 const pct = (x) => (100 * x).toFixed(1) + '%', usd = (x) => x >= 1000 ? '$' + Math.round(x).toLocaleString('en-US') : '$' + Number(x).toPrecision(3);
 const STOP = new Set('the a an is it of to in on for and or how what which who will would should can i my me you sell buy price read coin token safe risk rug forecast next hour hours minutes today now busiest top volume score right wrong record accurate launch wallet fee gas ink hookit cost if back get out worth about does do are be this that has have with tell show check harga koin aman jual beli berapa apa yang di ke dari jam akan naik turun bisa gak ga nggak kalau rame ramai dompet biaya catatan benar akurat mau cek dong nya itu ini saya aku gua gue'.split(' '));
@@ -26,6 +27,10 @@ export async function ask(text, machine) {
       catch (e) { if (!(e instanceof UserError)) throw e; return { answer: `That ${act} cannot be rehearsed.`, lines: [e.message], links: [go] }; }
     }
   }
+  if (coin && has(q, 'how much can', 'how many can', 'largest', 'biggest', 'fits?', 'muat', 'berapa banyak', 'maksimal')) {
+    const r = await room({ address: coin.address }), one = (x) => x.usd === null ? 'is refused right now' : !x.usd ? `costs ${pct(x.base)} even at $5` : `fits up to about ${usd(x.usd)}${x.atLeast ? ' or more' : ''}`;
+    return { answer: `At a cost of 5% or less, buying ${coin.symbol} ${one(r.buy)}.`, lines: [`Selling ${one(r.sell)}.`, 'Every fee, tax and the price impact are inside. The pool changes with each trade.'], links: [link('Choose another limit', `/room?coin=${coin.address}`), link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] };
+  }
   if (coin && has(q, 'trust\\w*', 'firm', 'percaya', 'reliable')) {
     const t = await trustBoard({ coin: coin.address }); return { answer: `The shown price of ${coin.symbol} scores ${t.level} of 10. ${t.word}.`, lines: t.why.length ? t.why.map((w) => w.text) : ['No points were taken off.'], links: [link('See every coin', '/trust'), link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] };
   }
@@ -35,7 +40,7 @@ export async function ask(text, machine) {
   if (coin && has(q, 'forecast', 'next', 'will', 'hour', 'akan', 'jam', 'naik', 'turun', 'ramal\\w*', 'prediksi')) {
     const open = [...machine.open.values()].filter((f) => f.coin?.toLowerCase() === coin.address.toLowerCase());
     if (open.length) {
-      const lines = open.map((f) => f.kind === 'day2' ? `Chance that anyone trades it on its second day: ${pct(f.chance)}.` : f.kind === 'floor' ? `It should not fall below ${f.low} ${f.unit} before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 95 times in 100.` : f.kind === 'price' ? `Its price should be between ${f.low} and ${f.high} ${f.unit} at ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 8 times in 10.` : `Chance of a trade before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC: ${pct(f.chance)}.`);
+      const lines = open.map((f) => f.kind === 'day2' ? `Chance that anyone trades it on its second day: ${pct(f.chance)}.` : f.kind === 'floor' ? `It should not fall below ${f.low} ${f.unit} before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC. I expect to be right 95 times in 100.` : f.kind === 'price' ? `Its price should be between ${f.low} and ${f.high} ${f.unit} at ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC${f.horizon === 86400 ? ' on ' + new Date(f.due * 1000).toISOString().slice(0, 10) : ''}. I expect to be right 8 times in 10.` : `Chance of a trade before ${new Date(f.due * 1000).toISOString().slice(11, 16)} UTC: ${pct(f.chance)}.`);
       return { answer: `${coin.symbol} has ${open.length} open forecasts.`, lines: [...lines, 'A band says how far the price may move, not which way.'], links: [link('See the forecasts', '/forecasts')] };
     }
     return { answer: `I have no open forecast for ${coin.symbol}.`, lines: ['Each round covers the eight busiest coins on Hookit, and this one is not among them now.'], links: [link('See the forecasts', '/forecasts'), link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] };

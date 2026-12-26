@@ -37,6 +37,14 @@ export function rawWidth(trades, now, h) {
   if (m.length < 6) return null;
   return clamp(weightedQuantile(m, TARGET), 0.004, 1.5);
 }
+// One day ahead: how far the price moved over 24 hours, ending at each past hour. Newest moves count most, the weight
+// halves every day. `candles` are hourly, oldest first. A coin needs three days of them.
+export const DAYSTEP = 0.03;
+export function dayWidth(candles) {
+  const x = candles.map((c) => Number(c.c)), m = [];
+  for (let i = x.length - 1; i >= 24 && m.length < 240; i--) if (x[i] > 0 && x[i - 24] > 0) m.push(Math.abs(Math.log(x[i] / x[i - 24])));
+  return m.length < 48 ? null : clamp(weightedQuantile(m, TARGET, 24), 0.02, 2.5);
+}
 // Adaptive conformal step: a miss widens the next bands, a hit narrows them a little.
 // At 8 hits to 2 misses the two pushes cancel out, so the width settles where the target is met.
 export const STEP = 0.06;

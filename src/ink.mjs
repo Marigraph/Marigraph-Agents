@@ -148,9 +148,17 @@ export async function buildSwap(pool, side, amount, wallet, slippageBps) {
 }
 
 const MULTICALL = '0xcA11bde05977b3631167028862bE2a173976CA11';
+// Many reads in one request. When a busy node refuses it, viem reports every single read as failed. Taken as zeros, a full
+// wallet would look empty, so the request is asked again, and in the end it is an error, never an empty answer.
+export async function manyReads(contracts, ask = (c) => client.multicall({ multicallAddress: MULTICALL, batchSize: 0, contracts: c }), pause = 1200) {
+  for (let i = 0; ; i++) {
+    const r = await ask(contracts).catch(() => null); if (r && (r.length < 2 || r.some((x) => x.status === 'success'))) return r;
+    if (i === 2) throw new Error('Ink did not answer a large read'); await new Promise((s) => setTimeout(s, pause * (i + 1)));
+  }
+}
 export async function balances(wallet, tokens) { // every coin's balance, straight from Ink
   const chunks = []; for (let i = 0; i < tokens.length; i += 400) chunks.push(tokens.slice(i, i + 400));
-  const r = await Promise.all(chunks.map((c) => client.multicall({ multicallAddress: MULTICALL, batchSize: 0, contracts: c.map((address) => ({ address, abi: erc20, functionName: 'balanceOf', args: [wallet] })) })));
+  const r = await Promise.all(chunks.map((c) => manyReads(c.map((address) => ({ address, abi: erc20, functionName: 'balanceOf', args: [wallet] })))));
   return r.flat().map((x) => x.status === 'success' ? x.result : 0n);
 }
 

@@ -7,6 +7,11 @@
 - GET /api/entry?n= (one entry, its mark, its proof)
 - Signed calls: GET /api/call_text?coin=&horizon=600|3600&up=1..99 , sign the text with personal_sign, POST /api/call {coin,horizon,up,signed,by,sig} within two minutes. GET /api/calls?by=
 - POST /api/check {from,to,value,data,before?} (rehearse any Ink transaction: what leaves, arrives, stays approved)
+- POST /api/guard {from,to,value,data,before?,rules} (rehearse a transaction and hold it against your limits: maxEth, contracts, spend, receive, approvals, minTrust; sign only when allow is true)
+- GET /api/tomorrow (one-day bands) , /api/track?coin= (score coin by coin)
+- GET /api/tape?least=&hours= (largest recent trades, bought and sold in the last hour)
+- GET /api/room?address=&limit= (largest trade that costs no more than limit percent)
+- GET /badge/{coin}.svg (price trust as a picture)
 - GET /api/approvals?address= (open approvals on Hookit coins)
 - GET /api/feed?limit= (newest entries)
 - GET /api/read?address= (a launch next to the past ones that opened like it: chance of a trade on day two)

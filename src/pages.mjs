@@ -7,6 +7,9 @@ const PAGES = {
   '/coins': ['Coins', 'Every coin on Hookit, live, with how far its price can be trusted.'],
   '/trust': ['Can the price be trusted?', 'Every Hookit coin from 0 to 10, with the reason for each point taken off.'],
   '/compare': ['Compare two coins', 'Side by side, with three tests of whether they really move together.'],
+  '/tape': ['Big trades', 'Who is buying and selling the busiest Hookit coins this hour, and the largest trades among them.'],
+  '/room': ['How much fits', 'The largest trade a coin can take before it costs more than you accept, quoted on Ink.'],
+  '/guard': ['Limits for an agent', 'Give your agent limits. Ink rehearses its transaction and every limit is held against the result.'],
   '/watch': ['Watch and alarms', 'Set a market cap and get told when it is crossed, also with the page closed.'],
   '/trade': ['Rehearse a trade', 'The whole trade runs on Ink without being sent, so every fee and the price impact are in it.'],
   '/check': ['Check before you sign', 'Ink runs the transaction and throws the result away. You see what leaves, what arrives and what stays approved.'],
@@ -22,7 +25,7 @@ const PAGES = {
   '/docs': ['Docs', 'How the forecasts are made, marked and proven, and how to use every part of Marigraph.'],
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const pc = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(100 * x).toFixed(1) + '%', hz = (h) => h === 3600 ? '1 hour' : `${h / 60} minutes`;
+const pc = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(100 * x).toFixed(1) + '%', hz = (h) => h === 86400 ? '24 hours' : h === 3600 ? '1 hour' : `${h / 60} minutes`;
 // One record entry in plain words, and how it came out.
 export function words(e, ledger) {
   const f = e.type === 'mark' ? ledger.get(e.of) : e; if (e.type === 'stamp') return [`The record up to entry ${e.of.toLocaleString('en-US')} was stamped on Ink`, `Block ${e.block.toLocaleString('en-US')}`];

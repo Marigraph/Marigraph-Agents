@@ -1,7 +1,7 @@
 // One page per day (UTC), built from the record alone.
 import * as M from './model.mjs';
 import { UserError } from './ink.mjs';
-const DAY = 86400, KINDS = { price600: 'Coin price, 10 minutes ahead', price3600: 'Coin price, 1 hour ahead', floor3600: 'Floor, 1 hour', fee600: 'Ink base fee, 600 blocks ahead', launches3600: 'Launches on Hookit, next hour' };
+const DAY = 86400, KINDS = { price600: 'Coin price, 10 minutes ahead', price3600: 'Coin price, 1 hour ahead', price86400: 'Coin price, 24 hours ahead', floor3600: 'Floor, 1 hour', fee600: 'Ink base fee, 600 blocks ahead', launches3600: 'Launches on Hookit, next hour' };
 export const iso = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 export class Days {
   constructor(ledger) { this.ledger = ledger; this.kept = new Map(); }

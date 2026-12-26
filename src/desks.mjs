@@ -34,6 +34,8 @@ export async function listCoins(q = '', sort = 'volume', limit = 40) {
   return { total: pools.length, coins: r.slice(0, limit).map((p) => ({ ...card(p), older: family(p, pools).older.length })) };
 }
 
+// What a trade was worth in the coin's pair. Hookit's list holds raw units; trades read from Ink are already converted.
+export const paid = (x) => x.tokenAmount ? Number(x.tokenAmount) / 1e18 * Number(x.price) : Number(x.quoteAmount);
 const maker = (p) => (p.creatorWallet || p.creator || '').toLowerCase();
 // Everything one wallet launched, and what became of it.
 export async function creator(address) {
@@ -42,7 +44,7 @@ export async function creator(address) {
 }
 // Dollars per coin right now, halfway between a tiny purchase and a tiny sale on Ink. The index can lag behind a fast price.
 const wei = (x) => parseUnits(x.toFixed(18), 18);
-async function mid(p, ethUsd) {
+export async function mid(p, ethUsd) {
   const unit = (Number(p.priceEth) || 0) * (p.quoteUsd || 0); if (!(unit > 0) || !(ethUsd > 0)) return unit;
   try { const [b, s] = await Promise.all([ink.quote(p, 'buy', wei(1 / ethUsd)), ink.quote(p, 'sell', wei(1 / unit))]); const m = Math.sqrt((1 / Number(formatUnits(b.out, 18))) * (Number(formatUnits(s.out, 18)) * ethUsd * unit)); return m > 0 && isFinite(m) ? m : unit; } catch { return unit; }
 }
@@ -99,7 +101,7 @@ export async function readCoin(address) {
   add(others.length >= 5 && alive * 4 < aged.length ? 'warn' : 'good', others.length ? `The creator launched ${others.length} other ${others.length === 1 ? 'coin' : 'coins'}` : 'The creator has launched no other coin on Hookit', others.length ? aged.length ? `${alive} of the ${aged.length} older than a day still traded in the last 24 hours.` : 'All of them are younger than a day.' : 'Someone can use a new wallet for each coin, so this proves little.');
   if (first && tr) {
     const id = (x) => x.txHash + x.side, all = first.whole ? tr : [...new Map([...tr, ...first.tr].map((x) => [id(x), x])).values()], sold = all.filter((x) => x.side === 'sell' && x.actor?.toLowerCase() === who), seen = first.whole ? 'any trade' : `the first hour or the last ${tr.length} trades`;
-    if (sold.length) add('warn', `The creator sold ${sold.length === 1 ? 'once' : sold.length + ' times'}`, `For ${Number(sold.reduce((s, x) => s + Number(x.quoteAmount), 0).toPrecision(3))} ${p.quoteAsset} in total, seen in ${seen}.`); else add('good', 'No sale by the creator\'s wallet', `Looked at ${seen}. Coins moved to another wallet and sold there would not show.`);
+    if (sold.length) add('warn', `The creator sold ${sold.length === 1 ? 'once' : sold.length + ' times'}`, `For about ${Number(sold.reduce((s, x) => s + paid(x), 0).toPrecision(3))} ${p.quoteAsset} in total, seen in ${seen}.`); else add('good', 'No sale by the creator\'s wallet', `Looked at ${seen}. Coins moved to another wallet and sold there would not show.`);
   }
   const born = first ? opening(first.tr, p.launchedAt) : null;
   if (tr?.length >= 10) {

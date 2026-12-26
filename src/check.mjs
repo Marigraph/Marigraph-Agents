@@ -1,6 +1,6 @@
 // What a transaction would do, before anyone signs it. Ink runs it and throws the result away.
 import { decodeAbiParameters, decodeErrorResult, formatUnits, parseAbi, getAddress } from 'viem';
-import { client, erc20, addr, UserError, ROUTER } from './ink.mjs';
+import { client, erc20, addr, UserError, ROUTER, manyReads } from './ink.mjs';
 import * as hookit from './hookit.mjs';
 export const PERMIT2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
 const KNOWN = { [ROUTER.toLowerCase()]: "Hookit's router", [PERMIT2.toLowerCase()]: 'Permit2', '0x4200000000000000000000000000000000000006': 'Wrapped ETH' };
@@ -76,7 +76,7 @@ export async function allowances(address) {
   const w = addr(address, 'wallet address'), { pools } = await hookit.launches(), by = new Map();
   for (const p of pools) { if (p.contractAddress) by.set(p.contractAddress.toLowerCase(), { symbol: p.ticker, coin: true }); if (p.quoteAddress && BigInt(p.quoteAddress)) { const q = p.quoteAddress.toLowerCase(); if (!by.has(q)) by.set(q, { symbol: p.quoteAsset }); } }
   const list = [...by.keys()], asks = list.flatMap((t) => [ROUTER, PERMIT2].map((s) => [t, s])), chunks = []; for (let i = 0; i < asks.length; i += 500) chunks.push(asks.slice(i, i + 500));
-  const got = []; for (let i = 0; i < chunks.length; i += 4) got.push(...await Promise.all(chunks.slice(i, i + 4).map((c) => client.multicall({ multicallAddress: MULTICALL, batchSize: 0, contracts: c.map(([address, s]) => ({ address, abi: erc20, functionName: 'allowance', args: [w, s] })) }))));
+  const got = []; for (let i = 0; i < chunks.length; i += 4) got.push(...await Promise.all(chunks.slice(i, i + 4).map((c) => manyReads(c.map(([address, s]) => ({ address, abi: erc20, functionName: 'allowance', args: [w, s] }))))));
   const open = got.flat().map((r, i) => [asks[i], r.status === 'success' ? r.result : 0n]).filter(([, n]) => n > 0n), tokens = [...new Set(open.map(([[t]]) => t))];
   const [m, bal] = await Promise.all([names(tokens), tokens.length ? client.multicall({ multicallAddress: MULTICALL, contracts: tokens.map((address) => ({ address, abi: erc20, functionName: 'balanceOf', args: [w] })) }) : []]);
   const rows = open.map(([[t, s], n]) => { const d = m.get(t)?.decimals ?? 18, b = bal[tokens.indexOf(t)]; return { token: getAddress(t), symbol: by.get(t).symbol, coin: !!by.get(t).coin, spender: s, spenderName: KNOWN[s.toLowerCase()], unlimited: n >= HUGE, amount: formatUnits(n, d), balance: b?.status === 'success' ? formatUnits(b.result, d) : null }; });

@@ -52,5 +52,5 @@ export function makeMore({ page, load, every, coinCell, view, go, meter }) {
         await navigator.serviceWorker.register('/sw.js'); const reg = await navigator.serviceWorker.ready, { key } = await api('pushkey'), s = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) }); await api('alarms', { endpoint: s.endpoint, alarms: list(watched) }); mark(true); toast('Done. You can close the page now.'); }
     } catch (e) { toast(e.name === 'AbortError' ? 'This browser could not reach its push service. Alarms still work while the page is open.' : e.message); } b.disabled = false; paint(); };
   }
-  return { trust, compare, day, burns, sync, closed };
+  return { trust, compare, day, burns, sync, closed, find };
 }

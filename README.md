@@ -30,12 +30,16 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 
 | Part | What it does | Data |
 |---|---|---|
-| Forecasts | Price bands for 10 minutes and 1 hour, a one-hour floor, chance of a trade, Ink's base fee at an exact block | Hookit's index, Ink |
+| Forecasts | Price bands for 10 minutes, 1 hour and 24 hours, a one-hour floor, chance of a trade, Ink's base fee at an exact block | Hookit's index, Ink |
 | Record | Append-only, chained by SHA-256, checked in the visitor's browser, stamped on Ink by anyone | `DATA_DIR/record.jsonl` |
 | Calls | Anyone signs which way a price will go and how sure they are; marked from the same trades, ranked by honesty | Hookit's index, wallets |
 | Check | Any Ink transaction run without sending it: what leaves, arrives and stays approved. Open approvals of a wallet | An Ink node (`eth_simulateV1`) |
 | Read | A launch next to the past ones that opened like it, and the chance it still trades on day two, marked 48 hours after launch | Hookit's index, `DATA_DIR/openings.jsonl` |
 | Price trust | Every coin from 0 to 10 for how far its shown price can be trusted, each point taken off with its reason | Hookit's index |
+| Big trades | Largest recent trades of the busiest coins, bought and sold in the last hour | Hookit's index |
+| How much fits | The largest trade under a cost limit, found with real quotes | Hookit's router |
+| Limits for an agent | `POST /api/guard`: a rehearsed transaction held against limits | An Ink node (`eth_simulateV1`) |
+| Badge | `/badge/<coin>.svg`, the live price trust | Hookit's index |
 | Compare | Two coins side by side, and three tests of whether they move together | Hookit's index |
 | Daily report | One page and one feed item a day: what held, the worst misses | the record |
 | Watch | Alarms in the visitor's browser, or by web push with the page closed | Hookit's index, `DATA_DIR/push.json` |

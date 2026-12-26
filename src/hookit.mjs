@@ -2,6 +2,8 @@
 import { UserError } from './ink.mjs';
 export const HOOKIT = 'https://www.hookit.fun';
 const cache = new Map();
+// Answers nobody can use any more are let go, so memory does not fill with old trade lists.
+setInterval(() => { const t = Date.now(); for (const [k, e] of cache) if (t - e.at > Math.max(60e3, e.ttl)) cache.delete(k); }, 30e3).unref();
 async function get(path, ttl) {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < ttl) return hit.p;
@@ -12,9 +14,9 @@ async function get(path, ttl) {
     return r.json();
   });
   const p = once(5000).catch((e) => { if (e instanceof UserError) throw e; return new Promise((r) => setTimeout(r, 700)).then(() => once(9000)); });
-  const e = { at: Date.now(), p };
+  const e = { at: Date.now(), ttl, p };
   cache.set(path, e);
-  if (cache.size > 800) for (const k of cache.keys()) { cache.delete(k); if (cache.size <= 600) break; }
+  if (cache.size > 400) for (const k of cache.keys()) { cache.delete(k); if (cache.size <= 300) break; }
   p.catch(() => { if (cache.get(path) === e) cache.delete(path); });
   return p;
 }

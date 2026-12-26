@@ -12,6 +12,10 @@ const now = () => Math.floor(Date.now() / 1000);
 const sig = (x) => Number(x.toPrecision(8));
 async function pool(items, n, f) { const q = [...items]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await f(q.shift()); })); }
 
+// Price bands, method 2: one part of the width is learned from every coin, a larger part from the coin itself.
+// On the first 1,538 marked bands of the record this was closer than one shared correction at both distances.
+const SLOW = 0.03;
+export const widthOf = (k, key, coin) => M.clamp((k[key] ?? 1) * (k[key + coin] ?? 1), 0.3, 6);
 const KEEP = 2600; // marked forecasts kept in memory, a little over twelve hours of them
 
 export class Machine {
@@ -33,7 +37,8 @@ export class Machine {
       const f = this.open.get(e.of); this.open.delete(e.of); this.graded++;
       this.done.push({ forecast: f, mark: e }); if (this.done.length > KEEP * 1.2) this.done.splice(0, this.done.length - KEEP);
       if (e.result === 'void') { this.voids++; return; }
-      if (f.chance != null && f.low != null) { const key = f.kind + f.horizon + (f.m ? 'm' + f.m : ''); this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit', f.kind === 'floor' ? M.FLOOR : M.TARGET, f.m === 2 ? 0.03 : undefined); }
+      if (f.kind === 'price' && f.m === 2) { const key = 'price' + f.horizon + 'm2', hit = e.result === 'hit'; this.k[key] = M.learn(this.k[key] ?? 1, hit, M.TARGET, SLOW / 3); this.k[key + f.coin] = M.learn(this.k[key + f.coin] ?? 1, hit, M.TARGET, SLOW); }
+      else if (f.chance != null && f.low != null) { const key = f.kind + f.horizon + (f.m ? 'm' + f.m : ''); this.k[key] = M.learn(this.k[key] ?? 1, e.result === 'hit', f.kind === 'floor' ? M.FLOOR : M.TARGET, f.m === 2 ? 0.03 : undefined); }
       this.count(f, e);
     }
   }
@@ -46,6 +51,8 @@ export class Machine {
     }
     const s = this.sums[f.kind + f.horizon] ??= { n: 0, hits: 0, score: 0, plain: 0, width: 0 };
     s.n++; if (m.result === 'hit') s.hits++;
+    // Two early marks carry a price of zero that Hookit reported. They stay misses, but no distance can be measured to zero.
+    if (f.kind !== 'launches' && !(m.value > 0)) { s.unread = (s.unread ?? 0) + 1; return; }
     if (f.kind === 'floor') { s.width += 1 - f.low / f.start; s.score += M.floorScore(f.low, m.value); s.plain += M.floorScore(f.plainLow, m.value); return; }
     s.width += (f.high - f.low) / Math.max(1e-30, f.start);
     if (f.kind === 'launches') { s.score += M.intervalScore(f.low + 1, f.high + 1, m.value + 1); s.plain += M.intervalScore(f.plainLow + 1, f.plainHigh + 1, m.value + 1); return; }
@@ -78,11 +85,11 @@ export class Machine {
       try {
         const tr = await hookit.trades(p.contractAddress, 200, 0, 5e3);
         if (tr.length < 20) return;
-        const t = now(), p0 = Number(tr[0].price);
+        const t = now(), p0 = Number(tr.find(M.priced)?.price); if (!(p0 > 0)) return;
         for (const h of HORIZONS) {
           const w = M.rawWidth(tr, t, h); if (!w) continue;
-          const k = this.k['price' + h] ?? 1, [lo, hi] = M.band(p0, w, k);
-          rows.push({ ...base, kind: 'price', coin: p.contractAddress, name: p.ticker, unit: p.quoteAsset, horizon: h, at: t, due: t + h, start: sig(p0), low: sig(lo), high: sig(hi), plainLow: sig(p0 * Math.exp(-w)), plainHigh: sig(p0 * Math.exp(w)), chance: M.TARGET });
+          const k = widthOf(this.k, 'price' + h + 'm2', p.contractAddress), [lo, hi] = M.band(p0, w, k);
+          rows.push({ ...base, kind: 'price', m: 2, coin: p.contractAddress, name: p.ticker, unit: p.quoteAsset, horizon: h, at: t, due: t + h, start: sig(p0), low: sig(lo), high: sig(hi), plainLow: sig(p0 * Math.exp(-w)), plainHigh: sig(p0 * Math.exp(w)), chance: M.TARGET });
         }
         // How deep it may dip within the hour. Busy coins need a second page of trades to see enough hours.
         const more = tr.length === 200 && tr.at(-1).timestamp > t - 4 * 3600 ? tr.concat(await hookit.trades(p.contractAddress, 200, 200, 5e3)) : tr, d = M.rawFloor(more, t, 3600);
@@ -102,8 +109,8 @@ export class Machine {
     // How many coins launch on Hookit in the next hour. Once an hour.
     const t = now(), open = [...this.open.values()];
     if (!open.some((x) => x.kind === 'launches' && x.at > t - 3300)) {
-      const c = M.countBand(pools.map((p) => p.launchedAt).sort((a, b) => a - b), t, this.k.launches3600 ?? 1);
-      if (c) rows.push({ ...base, kind: 'launches', name: 'Hookit launches', unit: 'coins', horizon: 3600, at: t, due: t + 3600, start: c.last, low: c.band[0], high: c.band[1], plainLow: c.plain[0], plainHigh: c.plain[1], chance: M.TARGET });
+      const c = M.countBand(pools.map((p) => p.launchedAt).sort((a, b) => a - b), t, this.k.launches3600m2 ?? 1);
+      if (c) rows.push({ ...base, kind: 'launches', m: 2, name: 'Hookit launches', unit: 'coins', horizon: 3600, at: t, due: t + 3600, start: c.last, low: c.band[0], high: c.band[1], plainLow: c.plain[0], plainHigh: c.plain[1], chance: M.TARGET });
     }
     rows.push(...await this.newborn(pools, base, open, round));
     rows.sort((a, b) => a.name.localeCompare(b.name) || a.horizon - b.horizon || a.kind.localeCompare(b.kind));
@@ -161,8 +168,8 @@ export class Machine {
   score() {
     const recent = (key) => { let n = 0, hits = 0; for (let i = this.done.length - 1; i >= 0 && n < 100; i--) { const { forecast: f, mark: m } = this.done[i]; if (f.kind + f.horizon === key && m.result !== 'void') { n++; if (m.result === 'hit') hits++; } } return { n, hits }; };
     const bands = (key) => {
-      const target = key === 'floor3600' ? M.FLOOR : M.TARGET, s = this.sums[key]; if (!s) return { n: 0, target };
-      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target, recent: recent(key), correction: this.k[key === 'fee600' ? 'fee600m2' : key] ?? 1, score: s.score / s.n, plain: s.plain / s.n, width: s.width / s.n };
+      const target = key === 'floor3600' ? M.FLOOR : M.TARGET, s = this.sums[key], w = s && Math.max(1, s.n - (s.unread ?? 0)); if (!s) return { n: 0, target };
+      return { n: s.n, hits: s.hits, rate: s.hits / s.n, range: M.wilson(s.hits, s.n), target, recent: recent(key), correction: this.k[key === 'floor3600' ? key : key + 'm2'] ?? 1, score: s.score / w, plain: s.plain / w, width: s.width / w, ...(s.unread && { unread: s.unread }) };
     };
     const odds = (t) => t ? { n: t.n, score: t.score / t.n, plain: t.plain / t.n, steps: t.steps.map((x) => ({ from: x.from, to: x.to, n: x.n, said: x.n ? x.said / x.n : null, came: x.n ? x.came / x.n : null })) } : { n: 0 };
     return { written: this.total, marked: this.graded - this.voids, voids: this.voids, open: this.open.size, price10: bands('price600'), price60: bands('price3600'), fee: bands('fee600'), floor: bands('floor3600'), launches: bands('launches3600'), trade: odds(this.sums.trade), day2: { ...odds(this.sums.day2), open: [...this.open.values()].filter((f) => f.kind === 'day2').length } };

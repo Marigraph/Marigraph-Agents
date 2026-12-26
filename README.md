@@ -20,6 +20,8 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 | `PORT` | Port | 4321 |
 | `DATA_DIR` | Folder of the record. **Keep it on a permanent disk**: without it the record starts again at zero | `data` |
 | `INK_RPC` | Ink RPC addresses, comma separated | three public ones |
+| `INK_LOGS` | One Ink RPC that allows 9,000 blocks for each log request, for the burns | a public one |
+| `SITE` | Public address, used in link previews and the feed | https://marigraph.dev |
 | `TRUST_PROXY` | Set to 1 behind a host that adds `x-forwarded-for` | off |
 
 `docker build -t marigraph . && docker run -p 8080:8080 -v marigraph:/data marigraph`. Run one copy only: two would write two different records. `/healthz` answers 503 when no round has worked for two minutes.
@@ -33,7 +35,13 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 | Calls | Anyone signs which way a price will go and how sure they are; marked from the same trades, ranked by honesty | Hookit's index, wallets |
 | Check | Any Ink transaction run without sending it: what leaves, arrives and stays approved. Open approvals of a wallet | An Ink node (`eth_simulateV1`) |
 | Read | A launch next to the past ones that opened like it, and the chance it still trades on day two, marked 48 hours after launch | Hookit's index, `DATA_DIR/openings.jsonl` |
-| Watch, Activity | Alarms kept in the visitor's browser. Launches by the hour, with a forecast | Hookit's index, Ink |
+| Price trust | Every coin from 0 to 10 for how far its shown price can be trusted, each point taken off with its reason | Hookit's index |
+| Compare | Two coins side by side, and three tests of whether they move together | Hookit's index |
+| Daily report | One page and one feed item a day: what held, the worst misses | the record |
+| Watch | Alarms in the visitor's browser, or by web push with the page closed | Hookit's index, `DATA_DIR/push.json` |
+| Activity | Launches by the hour, with a forecast | Hookit's index, Ink |
+| Token | Burns of GRAPH, read from Ink | Ink, `DATA_DIR/burns.json` |
+| Link previews | A live picture for every shared coin, entry and day | all |
 | Terminal | `public/marigraph.mjs`, one file, nothing to install | the API |
 | Coins | Rehearsed purchase and sale, holders, creator, trading pattern | Hookit's router and index |
 | Trade | Quote and unsigned transaction; the visitor's wallet signs | HookitRouterV3 |
@@ -47,6 +55,7 @@ Needs Node 22 or later. No API key, no database, no wallet. The first forecasts 
 ```
 npm test           # mathematics, record, restart, MCP; no network
 npm run backtest   # replays the bands over past trades of busy coins
+node test/backtest-width.mjs data/record.jsonl   # compares ways to learn the width on a real record
 npm run smoke      # calls every endpoint of a running server
 npm run verify     # looks up the evidence of every mark on Ink
 ```
@@ -74,6 +83,7 @@ node scripts/backup.mjs ../copy --restore record.jsonl
 - Nothing here has been audited. The site has no contract of its own; trades and launches go to Hookit's contracts.
 - Callers can trade the coin they called, and one person can own many wallets.
 - Bands do not say which way a price goes, and are wrong about 2 times in 10 by design.
+- `push.json` holds the key that signs alarms and the addresses of browsers that asked for them. Keep it private and keep it on the permanent disk.
 - Nothing here needs the token.
 
 `art/machine.py` renders the pictures with Blender 4.3.

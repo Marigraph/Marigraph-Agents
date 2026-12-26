@@ -1,6 +1,7 @@
 // Plain questions, answered from live readings by fixed rules. No language model, so nothing is made up.
 import * as D from './desks.mjs';
 import { UserError } from './ink.mjs';
+import { trustBoard } from './trust.mjs';
 const has = (q, ...w) => w.some((x) => new RegExp(`(^|[^a-z0-9])(${x})([^a-z0-9]|$)`, 'i').test(q));
 const pct = (x) => (100 * x).toFixed(1) + '%', usd = (x) => x >= 1000 ? '$' + Math.round(x).toLocaleString('en-US') : '$' + Number(x).toPrecision(3);
 const STOP = new Set('the a an is it of to in on for and or how what which who will would should can i my me you sell buy price read coin token safe risk rug forecast next hour hours minutes today now busiest top volume score right wrong record accurate launch wallet fee gas ink hookit cost if back get out worth about does do are be this that has have with tell show check harga koin aman jual beli berapa apa yang di ke dari jam akan naik turun bisa gak ga nggak kalau rame ramai dompet biaya catatan benar akurat mau cek dong nya itu ini saya aku gua gue'.split(' '));
@@ -14,6 +15,22 @@ export async function ask(text, machine) {
     const words = [...q.matchAll(/\$?[A-Za-z0-9/]{2,14}/g)].map((m) => m[0]).filter((w) => w.startsWith('$') || !STOP.has(w.toLowerCase()));
     words.sort((a, b) => b.startsWith('$') - a.startsWith('$'));
     for (const w of words) { const r = await D.listCoins(w, 'volume', 1); if (r.coins[0]?.symbol?.toLowerCase() === w.replace('$', '').toLowerCase()) { coin = r.coins[0]; break; } }
+  }
+  // "buy 0.01 ETH of HKT", "jual 5000 GRAPH": a rehearsal with the numbers filled in. Nothing is signed or sent from here.
+  const act = has(q, 'buy', 'beli') ? 'buy' : has(q, 'sell', 'jual') ? 'sell' : null, size = q.replace(/0x[0-9a-fA-F]{40}/g, '').match(/(?:^|\s)(\d{1,15}(?:[.,]\d{1,18})?)\s*(k|m|rb|jt)?\b(?!\s*%)/i);
+  if (coin && act && size) {
+    const n = String(Number(size[1].replace(',', '.')) * ({ k: 1e3, rb: 1e3, m: 1e6, jt: 1e6 }[size[2]?.toLowerCase()] ?? 1));
+    if (Number(n) > 0 && !/e/.test(n)) {
+      const go = link('Open this rehearsal', `/trade?coin=${coin.address}&side=${act}&amount=${n}`);
+      try { const r = await D.swap({ token: coin.address, side: act, amount: n }); return { answer: act === 'buy' ? `${n} ETH buys about ${Number(r.receives).toLocaleString('en-US', { maximumSignificantDigits: 5 })} ${coin.symbol} right now.` : `Selling ${Number(n).toLocaleString('en-US')} ${coin.symbol} brings about ${Number(r.receives).toPrecision(4)} ETH right now.`, lines: [`Fees and price impact take ${pct(Math.max(0, r.cost))}.`, 'This is a rehearsal. Nothing was sent, and only your own wallet can sign it.'], links: [go, link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] }; }
+      catch (e) { if (!(e instanceof UserError)) throw e; return { answer: `That ${act} cannot be rehearsed.`, lines: [e.message], links: [go] }; }
+    }
+  }
+  if (coin && has(q, 'trust\\w*', 'firm', 'percaya', 'reliable')) {
+    const t = await trustBoard({ coin: coin.address }); return { answer: `The shown price of ${coin.symbol} scores ${t.level} of 10. ${t.word}.`, lines: t.why.length ? t.why.map((w) => w.text) : ['No points were taken off.'], links: [link('See every coin', '/trust'), link(`Read ${coin.symbol}`, `/coin/${coin.address}`)] };
+  }
+  if (has(q, 'burn\\w*', 'bakar', 'dibakar') && machine.burns) {
+    const b = await machine.burns.read(); return { answer: `${Math.round(b.burned).toLocaleString('en-US')} GRAPH are burned, ${pct(b.share)} of the supply.`, lines: [`Read from Ink: ${b.count} ${b.count === 1 ? 'transfer' : 'transfers'} to the burn address.`], links: [link('See every burn', '/token')] };
   }
   if (coin && has(q, 'forecast', 'next', 'will', 'hour', 'akan', 'jam', 'naik', 'turun', 'ramal\\w*', 'prediksi')) {
     const open = [...machine.open.values()].filter((f) => f.coin?.toLowerCase() === coin.address.toLowerCase());

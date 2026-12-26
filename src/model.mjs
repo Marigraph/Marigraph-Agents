@@ -8,8 +8,10 @@ export const quantile = (a, q) => {
 };
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
+// Hookit has once reported a trade with a price of zero. A price like that is no price, so it is passed over.
+export const priced = (x) => !(Number(x.price) <= 0);
 // Price at time t from trades sorted newest first: the last trade at or before t.
-export function tradeAt(trades, t) { return trades.find((x) => x.timestamp <= t) ?? null; }
+export function tradeAt(trades, t) { return trades.find((x) => x.timestamp <= t && priced(x)) ?? null; }
 
 // Sizes of past moves over `h` seconds, newest first, one start every `step`. Older moves count less.
 export function moves(trades, now, h, step = 300, max = 72) {
@@ -18,7 +20,7 @@ export function moves(trades, now, h, step = 300, max = 72) {
   for (let i = 0; i < max; i++) {
     const end = now - i * step, start = end - h;
     if (start < oldest) break;
-    const a = tradeAt(trades, start), b = tradeAt(trades, end);
+    const a = tradeAt(trades, start), b = tradeAt(trades, end); if (!a || !b) break;
     out.push(Math.abs(Math.log(Number(b.price) / Number(a.price))));
   }
   return out;
@@ -60,22 +62,26 @@ export function wilson(k, n, z = 1.96) {
   return [clamp((c - s) / d, 0, 1), clamp((c + s) / d, 0, 1)];
 }
 // The floor: how deep the price dips inside an hour. It should hold 95 times in 100.
-export function lowBetween(trades, a, b) { let m = null; for (const x of trades) if (x.timestamp > a && x.timestamp <= b && (!m || Number(x.price) < Number(m.price))) m = x; return m; }
+export function lowBetween(trades, a, b) { let m = null; for (const x of trades) if (x.timestamp > a && x.timestamp <= b && priced(x) && (!m || Number(x.price) < Number(m.price))) m = x; return m; }
 export function rawFloor(trades, now, h, step = 300, max = 72) {
   const oldest = trades.at(-1)?.timestamp ?? now, d = [];
   for (let i = 0; i < max; i++) {
     const end = now - i * step, start = end - h; if (start < oldest) break;
-    const a = tradeAt(trades, start), low = lowBetween(trades, start, end);
+    const a = tradeAt(trades, start); if (!a) break; const low = lowBetween(trades, start, end);
     d.push(low ? Math.max(0, Math.log(Number(a.price) / Number(low.price))) : 0);
   }
   return d.length < 6 ? null : clamp(weightedQuantile(d, FLOOR), 0.005, 2);
 }
 // Quantile loss in log price: being broken costs 19 times more than being too deep. Lower is better.
 export const floorScore = (low, x) => { const u = Math.log(x) - Math.log(low); return u >= 0 ? (1 - FLOOR) * u : -FLOOR * u; };
-// How many of something happen in the next hour, from how the hourly count jumped before. `times` are sorted, oldest first.
+// How many of something happen in the next hour. `times` are sorted, oldest first.
+// The middle starts from the last hour, pulled halfway to what the hour of day usually brings, then moved by how the
+// next hour usually differs from this one. The width comes from how far that same rule was off before.
 export function countBand(times, now, k = 1, h = 3600) {
-  const c = (a, b) => times.filter((t) => t > a && t <= b).length, last = c(now - h, now), m = [];
-  for (let i = 0; i < 96; i++) { const e = now - i * h / 2; if (e - 2 * h < times[0]) break; m.push(Math.abs(Math.log((1 + c(e - h, e)) / (1 + c(e - 2 * h, e - h))))); }
-  if (m.length < 12) return null; const w = clamp(weightedQuantile(m, TARGET, 24), 0.05, 3), at = (x) => [Math.max(0, Math.floor((last + 1) * Math.exp(-x) - 1)), Math.ceil((last + 1) * Math.exp(x) - 1)];
-  return { last, band: at(w * k), plain: at(w) };
+  const upTo = (t) => { let l = 0, r = times.length; while (l < r) { const m = (l + r) >> 1; if (times[m] <= t) l = m + 1; else r = m; } return l; }, c = (a, b) => upTo(b) - upTo(a), DAY = 86400;
+  const usual = (t) => { let s = 0, w = 0; for (let d = 1; d <= 4; d++) { const e = t - d * DAY; if (e - 1.5 * h < times[0]) break; for (const [o, x] of [[-h / 2, 0.5], [0, 1], [h / 2, 0.5]]) { const g = 0.7 ** (d - 1) * x; s += g * c(e + o - h, e + o); w += g; } } return w ? s / w : null; };
+  const middle = (t) => { const last = c(t - h, t), a = usual(t), b = usual(t + h); if (a == null) return last; return Math.exp(0.5 * Math.log(1 + last) + 0.5 * Math.log(1 + (a + last) / 2) + 0.7 * clamp(Math.log((b + 3) / (a + 3)), -1.5, 1.5)) - 1; };
+  const off = []; for (let i = 0; i < 96; i++) { const e = now - i * h / 2; if (e - 2 * h < times[0]) break; off.push(Math.abs(Math.log((1 + c(e - h, e)) / (1 + middle(e - h))))); }
+  if (off.length < 12) return null; const w = clamp(weightedQuantile(off, TARGET, 24), 0.05, 3), mid = middle(now), at = (x) => [Math.max(0, Math.floor((mid + 1) * Math.exp(-x) - 1)), Math.ceil((mid + 1) * Math.exp(x) - 1)];
+  return { last: c(now - h, now), middle: mid, band: at(w * k), plain: at(w) };
 }
